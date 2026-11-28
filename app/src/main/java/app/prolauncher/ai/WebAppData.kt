@@ -70,7 +70,35 @@ fun isWebAppPinnedHome(ctx: Context, id: Long): Boolean {
  val favs = ctx.getSharedPreferences("pl_ai_v2_prefs", Context.MODE_PRIVATE).getStringSet("fav_pkgs", emptySet()) ?: emptySet()
  return favs.contains(webAppPkgOf(id))
 }
-fun applyWebAppPatch(orig: String, raw: String): Pair<String, Int> { val cl = raw.substringBefore("\n\n⏱️").substringBefore("\n⏱️").removeSuffix(" ▍").trim(); val rx = Regex("<".repeat(3) + "SEARCH\\s*\\n([\\s\\S]*?)\\n===\\s*\\n([\\s\\S]*?)\\n" + ">".repeat(3) + "REPLACE"); var res = orig; var h = 0; rx.findAll(cl).forEach { m -> val s = m.groupValues[1]; val r = m.groupValues[2]; if (s.isNotEmpty() && res.contains(s)) { res = res.replaceFirst(s, r); h++ } else if (s.trim().length >= 6 && res.contains(s.trim())) { res = res.replaceFirst(s.trim(), r.trim()); h++ } }; return res to h }
+fun buildFuzzyHtmlRegex(needle: String): Regex? {
+ val toks = needle.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+ if (toks.isEmpty() || needle.trim().length < 8) return null
+ val pat = buildString {
+  toks.forEachIndexed { idx, tk ->
+   if (idx > 0) {
+    val pv = toks[idx - 1].last(); val nx = tk.first()
+    append(if ((pv.isLetterOrDigit() || pv == '_') && (nx.isLetterOrDigit() || nx == '_')) "\\s+" else "\\s*")
+   }
+   append(Regex.escape(tk))
+  }
+ }
+ return runCatching { Regex(pat) }.getOrNull()
+}
+fun applyWebAppPatch(orig: String, raw: String): Pair<String, Int> {
+ val cl = raw.substringBefore("\n\n⏱️").substringBefore("\n⏱️").removeSuffix(" ▍").trim()
+ val rx = Regex("<{3,7}\\s*SEARCH[^\\n]*\\n([\\s\\S]*?)\\n={3,7}[^\\n]*\\n([\\s\\S]*?)\\n>{3,7}\\s*REPLACE", RegexOption.IGNORE_CASE)
+ var res = orig; var h = 0
+ rx.findAll(cl).forEach { m ->
+  val s = m.groupValues[1]; val r = m.groupValues[2]; val st = s.trim()
+  if (s.isNotEmpty() && res.contains(s)) { res = res.replaceFirst(s, r); h++ }
+  else if (st.length >= 6 && res.contains(st)) { res = res.replaceFirst(st, r.trim()); h++ }
+  else {
+   val fz = buildFuzzyHtmlRegex(st)?.find(res)
+   if (fz != null) { res = res.replaceRange(fz.range, r.trim()); h++ }
+  }
+ }
+ return res to h
+}
 
 fun toggleWebAppPinnedHome(ctx: Context, id: Long, title: String, icon: String = "🌐"): Boolean {
  val repo = LauncherRepository(ctx)

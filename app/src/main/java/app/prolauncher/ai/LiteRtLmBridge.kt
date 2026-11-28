@@ -14,10 +14,12 @@ object LiteRtLmBridge {
  private val singleDisp = Executors.newSingleThreadExecutor { r -> Thread(r, "pl-litert").apply { isDaemon = true } }.asCoroutineDispatcher()
  private val engLock = Any()
  private var engine: Engine? = null; private var loadedPath = ""; private var loadedBe = ""; private var loadedCtx = 0
+ private var embEngine: EmbeddingEngine? = null; private var embLoadedPath = ""
  @Volatile private var activeConv: Conversation? = null
  var modelName by mutableStateOf("미연결"); var modelMb by mutableStateOf(0L)
+ var embedModelName by mutableStateOf("미연결"); var embedModelMb by mutableStateOf(0L)
  var backendPref by mutableStateOf("GPU"); var enginePref by mutableStateOf("AUTO"); var activeBackendLabel by mutableStateOf("대기")
- var isLoaded by mutableStateOf(false)
+ var isLoaded by mutableStateOf(false); var isEmbedLoaded by mutableStateOf(false)
 
  fun initPrefs(ctx: Context) {
   val sp = ctx.applicationContext.getSharedPreferences("pl_ai_v2_prefs", Context.MODE_PRIVATE)
@@ -27,33 +29,100 @@ object LiteRtLmBridge {
  }
  fun setBackendPref(ctx: Context, p: String) { val n = if (p.equals("CPU", true)) "CPU" else "GPU"; backendPref = n; ctx.applicationContext.getSharedPreferences("pl_ai_v2_prefs", 0).edit().putString("litert_backend_pref", n).apply() }
  fun setEnginePref(ctx: Context, p: String) { val n = when (p.uppercase(Locale.US)) { "LITERT" -> "LITERT"; "GGUF" -> "GGUF"; else -> "AUTO" }; enginePref = n; ctx.applicationContext.getSharedPreferences("pl_ai_v2_prefs", 0).edit().putString("local_engine_pref", n).apply() }
- fun findLocalLiteRt(): File? = listOf(File(baseFilesDir(), "litert_models"), File(baseFilesDir(), "llm_models"), baseFilesDir()).flatMap { it.listFiles()?.toList() ?: emptyList() }.filter { it.isFile && it.length() > 1048576L && (it.name.endsWith(".litertlm", true) || it.name.endsWith(".task", true)) }.maxByOrNull { it.lastModified() }
- fun refreshDetected() = runCatching { val f = findLocalLiteRt(); if (f != null) { modelName = f.name; modelMb = f.length() / 1048576L } else { modelName = "미연결"; modelMb = 0L } }
+ fun findLocalLiteRt(): File? = listOf(File(baseFilesDir(), "litert_models"), File(baseFilesDir(), "llm_models"), baseFilesDir()).flatMap { it.listFiles()?.toList() ?: emptyList() }.filter { it.isFile && it.length() > 1048576L && (it.name.endsWith(".litertlm", true) || it.name.endsWith(".task", true)) && !isEmbedModelName(it.name) }.maxByOrNull { it.lastModified() }
+ fun findLocalEmbedLiteRt(): File? = File(baseFilesDir(), "litert_embed_models").listFiles()?.filter { it.isFile && it.length() > 1048576L && (it.name.endsWith(".litertlm", true) || it.name.endsWith(".task", true)) }?.maxByOrNull { it.lastModified() }
+ fun refreshDetected() = runCatching {
+  val f = findLocalLiteRt(); if (f != null) { modelName = f.name; modelMb = f.length() / 1048576L } else { modelName = "미연결"; modelMb = 0L }
+  val ef = findLocalEmbedLiteRt(); if (ef != null) { embedModelName = ef.name; embedModelMb = ef.length() / 1048576L } else { embedModelName = "미연결"; embedModelMb = 0L }
+ }
  fun abortCurrent() { runCatching { activeConv?.cancelProcess() } }
+ fun releaseEmbedNow() {
+  val ee = synchronized(engLock) { val o = embEngine; embEngine = null; embLoadedPath = ""; isEmbedLoaded = false; o }
+  runCatching { ee?.close() }
+ }
  fun releaseNow() {
   abortCurrent()
-  val (c, e) = synchronized(engLock) {
+  val (c, e, ee) = synchronized(engLock) {
    val oldC = activeConv; activeConv = null
    val oldE = engine; engine = null
+   val oldEe = embEngine; embEngine = null; embLoadedPath = ""
    loadedPath = ""; loadedBe = ""; loadedCtx = 0
-   isLoaded = false; activeBackendLabel = "대기"
-   oldC to oldE
+   isLoaded = false; isEmbedLoaded = false; activeBackendLabel = "대기"
+   Triple(oldC, oldE, oldEe)
   }
   runCatching { c?.close() }
   runCatching { e?.close() }
+  runCatching { ee?.close() }
  }
- fun clearModels(ctx: Context): String { appCtxRef = ctx.applicationContext; releaseNow(); var b = 0L; File(ctx.applicationContext.filesDir, "litert_models").listFiles()?.forEach { b += it.length(); runCatching { it.delete() } }; refreshDetected(); return "🗑️ LiteRT-LM (.litertlm) 모델 비우기 완료 (${b / 1048576L}MB 확보)" }
+ fun clearModels(ctx: Context): String {
+  appCtxRef = ctx.applicationContext; releaseNow(); var b = 0L
+  listOf("litert_models", "litert_embed_models").forEach { dn -> File(ctx.applicationContext.filesDir, dn).listFiles()?.forEach { b += it.length(); runCatching { it.delete() } } }
+  embedVecCache.clear(); refreshDetected()
+  return "🗑️ LiteRT-LM 채팅·임베딩 모델 비우기 완료 (${b / 1048576L}MB 확보)"
+ }
 
  suspend fun importModelUri(ctx: Context, uri: Uri): String = withContext(Dispatchers.IO) {
   appCtxRef = ctx.applicationContext; var name = "gemma4_e2b.litertlm"
   runCatching { ctx.contentResolver.query(uri, null, null, null, null)?.use { c -> val idx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME); if (idx >= 0 && c.moveToFirst()) name = c.getString(idx) } }
+  if (isEmbedModelName(name)) return@withContext importEmbedModelUri(ctx, uri)
   val safe = (if (name.endsWith(".litertlm", true) || name.endsWith(".task", true)) name else "$name.litertlm").replace(Regex("[^a-zA-Z0-9가-힣._-]"), "_")
   val dir = File(ctx.applicationContext.filesDir, "litert_models").apply { mkdirs() }
   withContext(singleDisp) { releaseNow() }; dir.listFiles()?.forEach { runCatching { it.delete() } }
   val target = File(dir, safe)
   val ok = runCatching { ctx.contentResolver.openInputStream(uri)?.use { i -> FileOutputStream(target).use { o -> i.copyTo(o) } }; target.exists() && target.length() > 1048576L }.getOrDefault(false)
   if (!ok) { runCatching { target.delete() }; return@withContext "⚠️ 유효한 .litertlm 파일이 아닙니다." }
-  refreshDetected(); "✅ LiteRT-LM 모델 등록 완료! [${target.name.take(22)} · ${target.length() / 1048576L}MB · ${backendPref} 우선]"
+  refreshDetected(); "✅ LiteRT-LM 채팅 모델 등록 완료! [${target.name.take(22)} · ${target.length() / 1048576L}MB · ${backendPref} 우선]"
+ }
+
+ suspend fun importEmbedModelUri(ctx: Context, uri: Uri): String = withContext(Dispatchers.IO) {
+  appCtxRef = ctx.applicationContext; var name = "embeddinggemma2.litertlm"
+  runCatching { ctx.contentResolver.query(uri, null, null, null, null)?.use { c -> val idx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME); if (idx >= 0 && c.moveToFirst()) name = c.getString(idx) } }
+  val safe = (if (name.endsWith(".litertlm", true) || name.endsWith(".task", true)) name else "$name.litertlm").replace(Regex("[^a-zA-Z0-9가-힣._-]"), "_")
+  val dir = File(ctx.applicationContext.filesDir, "litert_embed_models").apply { mkdirs() }
+  withContext(singleDisp) { releaseEmbedNow() }; dir.listFiles()?.forEach { runCatching { it.delete() } }
+  val target = File(dir, safe)
+  val ok = runCatching { ctx.contentResolver.openInputStream(uri)?.use { i -> FileOutputStream(target).use { o -> i.copyTo(o) } }; target.exists() && target.length() > 1048576L }.getOrDefault(false)
+  if (!ok) { runCatching { target.delete() }; return@withContext "⚠️ 유효한 임베딩 .litertlm 파일이 아닙니다." }
+  embedVecCache.clear(); refreshDetected()
+  val tv = embedText("임베딩젬마2 점검", true)
+  val mb = target.length() / 1048576L
+  if (tv != null) "✅ LiteRT 임베딩젬마2 활성! [${target.name.take(20)} · ${mb}MB · ${tv.size}차원]" else "✅ LiteRT 임베딩 등록됨 [${target.name.take(20)} · ${mb}MB]"
+ }
+
+ private fun ensureEmbedLocked(f: File): EmbeddingEngine? {
+  val p = f.absolutePath
+  synchronized(engLock) { if (embEngine != null && embLoadedPath == p) return embEngine }
+  releaseEmbedNow(); val cDir = appCtxRef?.cacheDir?.absolutePath
+  val order = if (isLoaded && activeBackendLabel == "GPU") listOf("CPU", "GPU") else if (backendPref == "GPU") listOf("CPU", "GPU") else listOf("CPU")
+  for (be in order) {
+   val ee = runCatching { EmbeddingEngine(EmbeddingEngineConfig(modelPath = p, backend = if (be == "GPU") Backend.GPU() else Backend.CPU(), cacheDir = cDir)).also { it.initialize() } }.getOrNull()
+   if (ee != null) {
+    synchronized(engLock) { embEngine = ee; embLoadedPath = p; isEmbedLoaded = true; embedModelName = f.name; embedModelMb = f.length() / 1048576L }
+    return ee
+   }
+  }
+  return null
+ }
+
+ suspend fun embedText(rawText: String, isQuery: Boolean, docTitle: String = "문서"): FloatArray? {
+  val ef = findLocalEmbedLiteRt() ?: return null
+  val clean = rawText.replace("\n", " ").trim().take(if (isQuery) 260 else 420)
+  if (clean.isEmpty()) return null
+  val formatted = if (isQuery) "task: search result | query: $clean" else "title: ${docTitle.ifBlank { "none" }} | text: $clean"
+  val cKey = "lrt_${ef.name}_${ef.length()}_${isQuery}_${formatted.hashCode()}"
+  embedVecCache[cKey]?.let { return it }
+  lastModelUseMs = System.currentTimeMillis(); llmMutex.lock()
+  try {
+   return withContext(singleDisp) {
+    val ee = ensureEmbedLocked(ef) ?: return@withContext null
+    val rawV = runCatching { ee.computeEmbedding(listOf(InputData.Text(formatted)), EmbeddingOptions(normalize = true, insertSpecialTokens = true)).embedding }.getOrNull()
+    if (rawV != null && rawV.isNotEmpty()) {
+     val nv = normVec(rawV)
+     if (embedVecCache.size > 768) embedVecCache.clear()
+     embedVecCache[cKey] = nv; nv
+    } else null
+   }
+  } finally { lastModelUseMs = System.currentTimeMillis(); llmMutex.unlock() }
  }
 
  @OptIn(ExperimentalApi::class)
@@ -62,7 +131,9 @@ object LiteRtLmBridge {
   synchronized(engLock) {
    if (engine != null && loadedPath == p && loadedBe == want && loadedCtx == c) return engine to activeBackendLabel
   }
-  releaseNow(); val cDir = appCtxRef?.cacheDir?.absolutePath
+  val oldE = synchronized(engLock) { val o = engine; engine = null; loadedPath = ""; loadedBe = ""; loadedCtx = 0; isLoaded = false; activeBackendLabel = "대기"; o }
+  runCatching { oldE?.close() }
+  val cDir = appCtxRef?.cacheDir?.absolutePath
   for (be in if (want == "GPU") listOf("GPU", "CPU") else listOf("CPU")) {
    val eng = runCatching { Engine(EngineConfig(modelPath = p, backend = if (be == "GPU") Backend.GPU() else Backend.CPU(), maxNumTokens = c, cacheDir = cDir)).also { it.initialize() } }.getOrNull()
    if (eng != null) {
@@ -72,31 +143,43 @@ object LiteRtLmBridge {
   }
   return null to "실패"
  }
+
  suspend fun generate(f: File, sysP: String, history: List<ChatMsg>, userMsg: String, onStream: ((String) -> Unit)? = null, genId: Long = 0L, temp: Float = 0.6f, ctxSize: Int = 4096, maxTok: Int = 2048, histTurns: Int = 2): String? {
   lastModelUseMs = System.currentTimeMillis(); llmMutex.lock()
   try {
    return withContext(singleDisp) {
     val effCtx = maxOf(ctxSize, maxTok + 512).coerceIn(1024, 32768); val effMax = maxTok.coerceIn(256, 8192)
     val (eng, usedBe) = ensureEngineLocked(f, effCtx); if (eng == null) return@withContext null
+    val hasRag = sysP.contains("\n\n[참고")
+    val baseSys = (if (hasRag) sysP.substringBefore("\n\n[참고") else sysP).trim().take(420)
+    val ragRaw = if (hasRag) "[참고" + sysP.substringAfter("\n\n[참고") else ""
+    val ragBudget = ((effCtx - effMax - 384).coerceAtLeast(600) * 2).coerceIn(1400, 12000)
+    val ragBlock = ragRaw.take(ragBudget).trim()
     val hLim = (histTurns.coerceIn(0, 20)) * 2
-    val hist = if (hLim <= 0) "" else history.takeLast(hLim).joinToString("\n") { (if (it.isUser) "U: " else "A: ") + it.text.substringBefore("\n\n⏱️").substringBefore("\n⏱️").replace("▍", "").take(140) }
-    val fullS = if (hist.isBlank()) sysP.take(500) else "${sysP.take(400)}\n$hist"
-    val convCfg = ConversationConfig(systemInstruction = Contents.of(fullS), samplerConfig = SamplerConfig(topK = 40, topP = 0.95, temperature = temp.coerceIn(0.05f, 1.2f).toDouble()), thinkingConfig = ThinkingConfig(enableThinking = thinkOn), maxOutputToken = effMax)
+    val hist = if (hLim <= 0) "" else history.takeLast(hLim).joinToString("\n") { (if (it.isUser) "이전질문: " else "이전답변: ") + it.text.substringBefore("\n\n⏱️").substringBefore("\n⏱️").replace("▍", "").take(140) }
+    val sysFinal = if (ragBlock.isNotEmpty()) "$baseSys\n아래 [참고 자료]의 내용을 최우선 근거로 삼아 한국어로 정확히 답변하세요." else baseSys
+    val promptMsg = buildString {
+     if (hist.isNotBlank()) { append("[최근 대화 맥락]\n").append(hist).append("\n\n") }
+     if (ragBlock.isNotEmpty()) { append(ragBlock).append("\n\n[질문]\n") }
+     append(userMsg)
+    }
+    val ragBadge = if (ragBlock.isNotEmpty()) " · 🗂️RAG" else ""
+    val convCfg = ConversationConfig(systemInstruction = Contents.of(sysFinal), samplerConfig = SamplerConfig(topK = 40, topP = 0.95, temperature = temp.coerceIn(0.05f, 1.2f).toDouble()), thinkingConfig = ThinkingConfig(enableThinking = thinkOn), maxOutputToken = effMax)
     var conv: Conversation? = null; val sb = StringBuilder(); var chunks = 0; var tStart = System.currentTimeMillis(); var lastMs = 0L
     try {
      conv = eng.createConversation(convCfg); activeConv = conv
-     conv.sendMessageAsync(userMsg).collect { msg ->
+     conv.sendMessageAsync(promptMsg).collect { msg ->
       if (genId != 0L && genId != activeGenId) { runCatching { conv.cancelProcess() }; throw CancellationException("aborted") }
       val ch = msg.toString()
       if (ch.isNotEmpty()) {
        if (chunks == 0) tStart = System.currentTimeMillis(); chunks++; sb.append(ch)
-       if (streamOn && onStream != null) { val now = System.currentTimeMillis(); if (now - lastMs >= 30L || ch.contains('\n')) { lastMs = now; val el = ((now - tStart).coerceAtLeast(50L)) / 1000f; runCatching { onStream.invoke(sb.toString() + "\n\n⏱️ %.1f ch/s · LiteRT-%s · ctx %d".format(Locale.US, chunks / el, usedBe, effCtx)) } } }
+       if (streamOn && onStream != null) { val now = System.currentTimeMillis(); if (now - lastMs >= 30L || ch.contains('\n')) { lastMs = now; val el = ((now - tStart).coerceAtLeast(50L)) / 1000f; runCatching { onStream.invoke(sb.toString() + "\n\n⏱️ %.1f ch/s · LiteRT-%s%s · ctx %d".format(Locale.US, chunks / el, usedBe, ragBadge, effCtx)) } } }
       }
      }
     } catch (_: CancellationException) {} catch (_: Throwable) { if (sb.isEmpty()) return@withContext null } finally { if (activeConv === conv) activeConv = null; runCatching { conv?.close() } }
     lastModelUseMs = System.currentTimeMillis()
-    val cl = cleanThink(sb.toString().trim(), sysP).takeIf { it.isNotBlank() } ?: return@withContext null
-    val fin = cl + "\n\n⏱️ %.1f초 · LiteRT-%s · ctx %d · 기억 %d대화".format(Locale.US, ((System.currentTimeMillis() - tStart).coerceAtLeast(50L)) / 1000f, usedBe, effCtx, histTurns)
+    val cl = cleanThink(sb.toString().trim(), baseSys).takeIf { it.isNotBlank() } ?: return@withContext null
+    val fin = cl + "\n\n⏱️ %.1f초 · LiteRT-%s%s · ctx %d · 기억 %d대화".format(Locale.US, ((System.currentTimeMillis() - tStart).coerceAtLeast(50L)) / 1000f, usedBe, ragBadge, effCtx, histTurns)
     if (streamOn && onStream != null) runCatching { onStream.invoke(fin) }; fin
    }
   } finally { lastModelUseMs = System.currentTimeMillis(); llmMutex.unlock() }

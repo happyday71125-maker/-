@@ -46,7 +46,7 @@ fun WebAppStudioView(onClose: () -> Unit, onSaveToMemo: (String) -> Unit) {
  var aiPromptIn by remember { mutableStateOf("") }; var aiAns by remember { mutableStateOf("") }; var aiBusy by remember { mutableStateOf(false) }; var aiJob by remember { mutableStateOf<Job?>(null) }
  var pendingAiHtml by remember { mutableStateOf<String?>(null) }
  var prevCodeBackup by remember { mutableStateOf<String?>(null) }
- var lastGenMode by remember { mutableStateOf("MODIFY") }
+ var lastGenMode by remember { mutableStateOf("MODIFY") }; var lastUserReq by remember { mutableStateOf("") }; var patchFailed by remember { mutableStateOf(false) }
  var statusMsg by remember { mutableStateOf("🌐 상단 드롭다운 웹앱 스튜디오 · 실행 & 소형 AI 개발") }
 
  fun setModeP(m: Int) { viewMode = m.coerceIn(0, 2); sp.edit().putInt("webapp_view_mode_v1", viewMode).apply() }
@@ -66,7 +66,7 @@ fun WebAppStudioView(onClose: () -> Unit, onSaveToMemo: (String) -> Unit) {
  }
  fun openApp(p: WebAppProject, runNow: Boolean = true) {
   curAppId = p.id; curFolder = p.folder; curIcon = p.icon.ifBlank { "🌐" }; titleTfv = TextFieldValue(p.title, TextRange(p.title.length)); setCode(p.htmlCode)
-  pendingAiHtml = null; prevCodeBackup = null; aiReqMode = "MODIFY"
+  pendingAiHtml = null; prevCodeBackup = null; patchFailed = false; aiReqMode = "MODIFY"
   sp.edit().putLong("webapp_active_id_v1", p.id).putString("webapp_active_title_v1", p.title).apply()
   shelfOpen = false; reloadTick++; setModeP(if (runNow) 1 else 0); statusMsg = "▶️ 『${p.title}』 준비 완료"
  }
@@ -95,8 +95,8 @@ fun WebAppStudioView(onClose: () -> Unit, onSaveToMemo: (String) -> Unit) {
    statusMsg = "⚠️ 수정하거나 만들 내용을 입력창에 먼저 적어주세요!"
    return
   }
-  stopAi(); val g = ++activeGenId; aiBusy = true; pendingAiHtml = null
-  if (mode != "CONTINUE") lastGenMode = mode
+  stopAi(); val g = ++activeGenId; aiBusy = true; pendingAiHtml = null; patchFailed = false
+  if (mode != "CONTINUE") { lastGenMode = mode; lastUserReq = req }
   val cfg = loadAiCfg(ctx)
   val sysP = "모바일 단일파일 HTML5 웹앱 전문 개발자입니다. 설명 없이 <!DOCTYPE html>로 시작해 </html>로 끝나는 완전한 인라인 CSS/JS 코드만 출력하세요."
   val effCtx = maxOf(if (syncGlobalCtx) cfg.ctxSize else webCtx, maxTok + 512).coerceIn(1024, 32768)
@@ -120,7 +120,7 @@ fun WebAppStudioView(onClose: () -> Unit, onSaveToMemo: (String) -> Unit) {
     val (patched, patchHits) = if (mode == "PATCH") applyWebAppPatch(codeTfv.text, aiAns) else ("" to 0)
     if (patchHits > 0) {
      pendingAiHtml = patched
-     statusMsg = "⚡ 부분 패치 ${patchHits}곳 준비됨! [✅ 코드 반영&실행]을 눌러 적용하세요."
+     statusMsg = "⚡ 부분 패치(공백보정 포함) ${patchHits}곳 준비됨! [✅ 코드 반영&실행]을 눌러 적용하세요."
     } else {
     val ex = extractCleanHtmlFromAi(aiAns)
     if (ex.contains("<html", true) || ex.contains("<!DOC" + "TYPE", true)) {
@@ -132,6 +132,9 @@ fun WebAppStudioView(onClose: () -> Unit, onSaveToMemo: (String) -> Unit) {
      } else {
       pendingAiHtml = ex
       statusMsg = "✅ 요청하신 코드가 준비되었습니다! [✅ 코드 반영&실행]을 눌러 적용하세요."
+     } else if (mode == "PATCH") {
+      patchFailed = true
+      statusMsg = "⚠️ 부분 패치 매칭 0건 · [🔧 전체코드 수정으로 재요청] 버튼을 눌러 바로 재시도하세요."
      }
     }
     }
@@ -145,8 +148,9 @@ fun WebAppStudioView(onClose: () -> Unit, onSaveToMemo: (String) -> Unit) {
    reqMode = aiReqMode, onSetReqMode = { aiReqMode = it },
    aiPromptIn = aiPromptIn, onPrompt = { aiPromptIn = it },
    aiAns = aiAns, aiBusy = aiBusy, hasEndHtml = hasEndHtml,
-   hasPendingCode = pendingAiHtml != null, canUndoCode = prevCodeBackup != null,
+   hasPendingCode = pendingAiHtml != null, canUndoCode = prevCodeBackup != null, patchFailed = patchFailed && lastUserReq.isNotBlank(),
    onLaunch = ::launchAi, onStop = ::stopAi,
+     onRetryFullModify = { val rq = lastUserReq.trim(); if (rq.isNotEmpty()) { aiReqMode = "MODIFY"; patchFailed = false; launchAi("MODIFY", rq) } },
    onApplyRun = ::applyPendingAiCode, onDiscardPending = { pendingAiHtml = null; statusMsg = "코드 반영을 취소했습니다." },
    onUndoCode = ::undoAiCode, onEmptyWarn = { statusMsg = it }
   )

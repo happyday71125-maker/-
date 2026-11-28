@@ -132,10 +132,10 @@ fun WebAppStudioView(onClose: () -> Unit, onSaveToMemo: (String) -> Unit) {
      } else {
       pendingAiHtml = ex
       statusMsg = "✅ 요청하신 코드가 준비되었습니다! [✅ 코드 반영&실행]을 눌러 적용하세요."
-     } else if (mode == "PATCH") {
-      patchFailed = true
-      statusMsg = "⚠️ 부분 패치 매칭 0건 · [🔧 전체코드 수정으로 재요청] 버튼을 눌러 바로 재시도하세요."
      }
+    } else if (mode == "PATCH") {
+     patchFailed = true
+     statusMsg = "⚠️ 부분 패치 매칭 0건 · [🔧 전체코드 수정으로 재요청] 버튼을 눌러 바로 재시도하세요."
     }
     }
    }

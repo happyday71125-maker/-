@@ -12,10 +12,12 @@ import java.util.concurrent.Executors
 
 object LiteRtLmBridge {
  private val singleDisp = Executors.newSingleThreadExecutor { r -> Thread(r, "pl-litert").apply { isDaemon = true } }.asCoroutineDispatcher()
+ private val engLock = Any()
  private var engine: Engine? = null; private var loadedPath = ""; private var loadedBe = ""; private var loadedCtx = 0
  @Volatile private var activeConv: Conversation? = null
  var modelName by mutableStateOf("미연결"); var modelMb by mutableStateOf(0L)
  var backendPref by mutableStateOf("GPU"); var enginePref by mutableStateOf("AUTO"); var activeBackendLabel by mutableStateOf("대기")
+ var isLoaded by mutableStateOf(false)
 
  fun initPrefs(ctx: Context) {
   val sp = ctx.applicationContext.getSharedPreferences("pl_ai_v2_prefs", Context.MODE_PRIVATE)
@@ -28,7 +30,18 @@ object LiteRtLmBridge {
  fun findLocalLiteRt(): File? = listOf(File(baseFilesDir(), "litert_models"), File(baseFilesDir(), "llm_models"), baseFilesDir()).flatMap { it.listFiles()?.toList() ?: emptyList() }.filter { it.isFile && it.length() > 1048576L && (it.name.endsWith(".litertlm", true) || it.name.endsWith(".task", true)) }.maxByOrNull { it.lastModified() }
  fun refreshDetected() = runCatching { val f = findLocalLiteRt(); if (f != null) { modelName = f.name; modelMb = f.length() / 1048576L } else { modelName = "미연결"; modelMb = 0L } }
  fun abortCurrent() { runCatching { activeConv?.cancelProcess() } }
- fun releaseNow() { abortCurrent(); val c = activeConv; activeConv = null; runCatching { c?.close() }; val e = engine; engine = null; loadedPath = ""; loadedBe = ""; loadedCtx = 0; activeBackendLabel = "대기"; runCatching { e?.close() } }
+ fun releaseNow() {
+  abortCurrent()
+  val (c, e) = synchronized(engLock) {
+   val oldC = activeConv; activeConv = null
+   val oldE = engine; engine = null
+   loadedPath = ""; loadedBe = ""; loadedCtx = 0
+   isLoaded = false; activeBackendLabel = "대기"
+   oldC to oldE
+  }
+  runCatching { c?.close() }
+  runCatching { e?.close() }
+ }
  fun clearModels(ctx: Context): String { appCtxRef = ctx.applicationContext; releaseNow(); var b = 0L; File(ctx.applicationContext.filesDir, "litert_models").listFiles()?.forEach { b += it.length(); runCatching { it.delete() } }; refreshDetected(); return "🗑️ LiteRT-LM (.litertlm) 모델 비우기 완료 (${b / 1048576L}MB 확보)" }
 
  suspend fun importModelUri(ctx: Context, uri: Uri): String = withContext(Dispatchers.IO) {
@@ -46,15 +59,19 @@ object LiteRtLmBridge {
  @OptIn(ExperimentalApi::class)
  private fun ensureEngineLocked(f: File, reqCtx: Int): Pair<Engine?, String> {
   val want = backendPref; val p = f.absolutePath; val c = reqCtx.coerceIn(1024, 32768)
-  if (engine != null && loadedPath == p && loadedBe == want && loadedCtx == c) return engine to activeBackendLabel
+  synchronized(engLock) {
+   if (engine != null && loadedPath == p && loadedBe == want && loadedCtx == c) return engine to activeBackendLabel
+  }
   releaseNow(); val cDir = appCtxRef?.cacheDir?.absolutePath
   for (be in if (want == "GPU") listOf("GPU", "CPU") else listOf("CPU")) {
-   val eng = runCatching { runCatching { ExperimentalFlags.enableSpeculativeDecoding = (be == "GPU") }; Engine(EngineConfig(modelPath = p, backend = if (be == "GPU") Backend.GPU() else Backend.CPU(), maxNumTokens = c, cacheDir = cDir)).also { it.initialize() } }.getOrNull()
-   if (eng != null) { engine = eng; loadedPath = p; loadedBe = want; loadedCtx = c; activeBackendLabel = be; return eng to be }
+   val eng = runCatching { Engine(EngineConfig(modelPath = p, backend = if (be == "GPU") Backend.GPU() else Backend.CPU(), maxNumTokens = c, cacheDir = cDir)).also { it.initialize() } }.getOrNull()
+   if (eng != null) {
+    synchronized(engLock) { engine = eng; loadedPath = p; loadedBe = want; loadedCtx = c; isLoaded = true; activeBackendLabel = be; modelName = f.name; modelMb = f.length() / 1048576L }
+    return eng to be
+   }
   }
   return null to "실패"
  }
-
  suspend fun generate(f: File, sysP: String, history: List<ChatMsg>, userMsg: String, onStream: ((String) -> Unit)? = null, genId: Long = 0L, temp: Float = 0.6f, ctxSize: Int = 4096, maxTok: Int = 2048, histTurns: Int = 2): String? {
   lastModelUseMs = System.currentTimeMillis(); llmMutex.lock()
   try {

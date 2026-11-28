@@ -113,8 +113,8 @@ fun WebAppAiPane(
  reqMode: String, onSetReqMode: (String) -> Unit,
  aiPromptIn: String, onPrompt: (String) -> Unit,
  aiAns: String, aiBusy: Boolean, hasEndHtml: Boolean,
- hasPendingCode: Boolean, canUndoCode: Boolean,
- onLaunch: (String, String) -> Unit, onStop: () -> Unit,
+ hasPendingCode: Boolean, canUndoCode: Boolean, patchFailed: Boolean = false,
+ onLaunch: (String, String) -> Unit, onStop: () -> Unit, onRetryFullModify: () -> Unit = {},
  onApplyRun: () -> Unit, onDiscardPending: () -> Unit, onUndoCode: () -> Unit, onEmptyWarn: (String) -> Unit
 ) {
  val focusReq = remember { FocusRequester() }
@@ -135,6 +135,14 @@ fun WebAppAiPane(
       ChipBtn("✅ 코드 반영&실행", true, CG) { onApplyRun() }
       ChipBtn("취소", false, CM) { onDiscardPending() }
      }
+    }
+   }
+  }
+  if (patchFailed && !hasPendingCode && !aiBusy) {
+   Surface(color = CA.copy(alpha = 0.15f), shape = RoundedCornerShape(9.dp), border = BorderStroke(1.dp, CA), modifier = Modifier.fillMaxWidth()) {
+    Row(Modifier.padding(horizontal = 10.dp, vertical = 6.dp), SB, CV) {
+     Text("⚠️ 부분 패치 위치 미매칭 · 원탭 전환 가능", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = CA, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+     ChipBtn("🔧 전체코드 수정으로 재요청", true, CA) { onRetryFullModify() }
     }
    }
   }
@@ -162,7 +170,7 @@ fun WebAppAiPane(
     onClick = {
      val q = aiPromptIn.trim()
      if (q.isEmpty()) {
-      onEmptyWarn(if (reqMode == "MODIFY") "⚠️ 먼저 어떤 부분을 어떻게 수정할지 입력창에 적어주세요!" else "⚠️ 먼저 새로 만들 웹앱의 기능을 입력창에 적어주세요!")
+      onEmptyWarn(if (reqMode == "NEW") "⚠️ 먼저 새로 만들 웹앱의 기능을 입력창에 적어주세요!" else "⚠️ 먼저 어떤 부분을 수정·패치할지 입력창에 적어주세요!")
       runCatching { focusReq.requestFocus() }
      } else {
       onPrompt("")

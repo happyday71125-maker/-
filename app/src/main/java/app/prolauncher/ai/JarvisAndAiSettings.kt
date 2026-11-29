@@ -94,11 +94,13 @@ notes: List<NoteItem>, books: List<BookItem>, cats: List<String>, ai: LocalAiNot
 ): String = withContext(Dispatchers.IO) {
 val q = qRaw.trim(); val low = q.lowercase()
 val useRag = aiCfg.ragOn || wantsMemoRagLookup(q)
+val weatherCtx = if (isWeatherQuery(q)) fetchRealtimeWeatherContext(q) else ""
 val memCtx = if (useRag) buildRagContextSmart(q, aiCfg, notes, books, cats) else ""
 val webCtx = if (ddgWebOn) fetchDuckDuckGoContext(q) else ""
-val ragContext = listOf(memCtx, webCtx).filter { it.isNotBlank() }.joinToString(10.toChar().toString() + 10.toChar().toString())
+val ragContext = listOf(weatherCtx, memCtx, webCtx).filter { it.isNotBlank() }.joinToString(10.toChar().toString() + 10.toChar().toString())
 val liveResp = callLlmHttp(aiCfg.sysPrompt, ragContext, history, q, aiCfg.apiUrl, aiCfg.apiModel, aiCfg.apiKey, onStream, genId, aiCfg.temp, aiCfg.ctxSize, aiCfg.maxTok.coerceAtLeast(512), aiCfg.cpuMode, aiCfg.histTurns)
 if (!liveResp.isNullOrBlank()) return@withContext liveResp
+if (weatherCtx.isNotBlank()) return@withContext weatherCtx
 if (!useRag) {
 if (low.contains("요약") || q.lines().size >= 3 || q.length >= 80) return@withContext "✨ [핵심 요약]\n${SMC.summarizeByLength(q, true)}"
 return@withContext "🤖 [오프라인 AI 답변]\n질문하신 '$q'에 대한 답변입니다:\n• 현재 오프라인 상태여서 내장 엔진이 응답했습니다. 로컬 GGUF 모델을 등록하거나 네트워크에 연결하면 상세한 AI 답변을 받을 수 있습니다."
@@ -162,7 +164,8 @@ if (u != null) { testReport = "⏳ 임베딩젬마2 (.gguf / .litertlm) 등록·
 val stPick = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenMultipleDocuments()) { us -> if (us.isNotEmpty()) { testReport = "⏳ Supertonic TTS 모델·보이스 파일 등록 중..."; pScope.launch { testReport = SupertonicTtsEngine.importUris(ctx, us) } } }
 val stExpPick = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/zip")) { u -> if (u != null) { testReport = "⏳ Supertonic 모델·보이스 ZIP 백업 내보내는 중..."; pScope.launch { testReport = SupertonicTtsEngine.exportBackupZip(ctx, u) } } }
 val chatExpPick = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/octet-stream")) { u -> if (u != null) { testReport = "⏳ 채팅 LLM GGUF 백업 내보내는 중..."; pScope.launch { testReport = SupertonicTtsEngine.exportGgufToUri(ctx, u, false) } } }
-val embExpPick = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/octet-stream")) { u -> if (u != null) { testReport = "⏳ 임베딩젬마2 GGUF 백업 내보내는 중..."; pScope.launch { testReport = SupertonicTtsEngine.exportGgufToUri(ctx, u, true) } } }
+val embExpPick = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/octet-stream")) { u -> if (u != null) { testReport = "⏳ 임베딩젬마2 백업 내보내는 중..."; pScope.launch { testReport = if (LiteRtLmBridge.findLocalEmbedLiteRt() != null) SupertonicTtsEngine.exportLiteRtToUri(ctx, u, true) else SupertonicTtsEngine.exportGgufToUri(ctx, u, true) } } }
+val liteRtExpPick = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/octet-stream")) { u -> if (u != null) { testReport = "⏳ LiteRT-LM (.litertlm) 백업 내보내는 중..."; pScope.launch { testReport = SupertonicTtsEngine.exportLiteRtToUri(ctx, u, false) } } }
 SideEffect { SupertonicTtsEngine.init(ctx); LiteRtLmBridge.initPrefs(ctx) }
 val wrapMod = if (fixedTab >= 0) Modifier.fillMaxWidth() else Modifier.fillMaxWidth().heightIn(max = ui.panelMaxH)
 Surface(color = CS, shape = RoundedCornerShape(16.dp), border = BorderStroke(1.dp, CBDR), modifier = wrapMod) {
@@ -197,6 +200,12 @@ ChipBtn("🔈 샘플 듣기", false, CW) { speakOneShot(ctx, "안녕하세요! �
 ChipBtn("📂 파일넣기", false, CA) { stPick.launch(arrayOf("*/*")) }
 ChipBtn("📤 ZIP백업", false, CW) { stExpPick.launch("supertonic_3_${SupertonicTtsEngine.modelTier.lowercase()}_backup.zip") }
 ChipBtn("🗑️ 비우기", false, Color(0xFFF87171)) { testReport = SupertonicTtsEngine.clearModels(ctx) }
+}
+if (SupertonicTtsEngine.dlBusy) {
+Row(Modifier.fillMaxWidth(), SB, CV) {
+Text(SupertonicTtsEngine.dlProgress ?: "⏳ 다운로드 중...", fontSize = ui.subSp, color = CG, maxLines = 1, modifier = Modifier.weight(1f))
+ChipBtn("⏹️ 취소", false, Color(0xFFF87171)) { SupertonicTtsEngine.cancelDownload() }
+}
 }
 }
 }
@@ -244,16 +253,19 @@ Box(Modifier.fillMaxWidth().height(0.8.dp).background(CBDR))
 val activeEmbInfo = if (LiteRtLmBridge.embedModelMb > 0L) "⚡LiteRT ${LiteRtLmBridge.embedModelName.take(18)} (${LiteRtLmBridge.embedModelMb}MB)" else if (AiResidentManager.embedMb > 0L) "🦙GGUF ${AiResidentManager.embedName.take(18)} (${AiResidentManager.embedMb}MB)" else "미연결 (.gguf / .litertlm 지원)"
 Text("• 시맨틱 검색 임베딩: $activeEmbInfo", fontSize = ui.subSp, color = CW)
 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-ChipBtn("⬇️ 임베딩젬마2(GGUF) 받기", AiResidentManager.embedMb > 0L, CA) { SupertonicTtsEngine.downloadGgufAuto(ctx, true) { testReport = it } }
-ChipBtn("📂 임베딩(.gguf/.litertlm) 넣기", LiteRtLmBridge.embedModelMb > 0L, CA) { embGPick.launch(arrayOf("*/*")) }
-ChipBtn("📤 임베딩 백업", false, CW) { embExpPick.launch(findEmbedGguf()?.name ?: "embeddinggemma2_backup.gguf") }
+ChipBtn("⬇️ 임베딩(GGUF)", AiResidentManager.embedMb > 0L, CA) { SupertonicTtsEngine.downloadGgufAuto(ctx, true) { testReport = it } }
+ChipBtn("⬇️ 임베딩(LiteRT 157MB)", LiteRtLmBridge.embedModelMb > 0L, CG) { SupertonicTtsEngine.downloadLiteRtAuto(ctx, true) { testReport = it } }
+ChipBtn("📂 임베딩 넣기", LiteRtLmBridge.embedModelMb > 0L, CA) { embGPick.launch(arrayOf("*/*")) }
+ChipBtn("📤 임베딩 백업", false, CW) { embExpPick.launch(LiteRtLmBridge.findLocalEmbedLiteRt()?.name ?: findEmbedGguf()?.name ?: "embeddinggemma2_backup.litertlm") }
 ChipBtn("🗑️ GGUF비우기", false, Color(0xFFF87171)) { testReport = AiResidentManager.clearStorage(ctx) }
 }
 Box(Modifier.fillMaxWidth().height(0.8.dp).background(CBDR))
 Text("⚡ LiteRT-LM (.litertlm · Gemma 4 E2B 저메모리 GPU/CPU)", fontSize = (ui.subSp.value + 0.5f).sp, fontWeight = FontWeight.Bold, color = CA)
 Text("• 모델: " + LiteRtLmBridge.modelName.take(24) + (if (LiteRtLmBridge.modelMb > 0L) " (${LiteRtLmBridge.modelMb}MB)" else "") + " · 백엔드: ${LiteRtLmBridge.backendPref} (${LiteRtLmBridge.activeBackendLabel})", fontSize = ui.subSp, color = CW)
 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = CV) {
+ChipBtn("⬇️ Gemma4-E2B 자동받기", LiteRtLmBridge.modelMb > 0L, CG) { SupertonicTtsEngine.downloadLiteRtAuto(ctx, false) { testReport = it } }
 ChipBtn("📂 .litertlm 파일넣기", LiteRtLmBridge.modelMb > 0L, CA) { liteRtPick.launch(arrayOf("*/*")) }
+ChipBtn("📤 .litertlm 백업", false, CW) { liteRtExpPick.launch(LiteRtLmBridge.findLocalLiteRt()?.name ?: "gemma4_e2b_backup.litertlm") }
 ChipBtn("⚡ GPU 가속(추천)", LiteRtLmBridge.backendPref == "GPU", CG) { LiteRtLmBridge.setBackendPref(ctx, "GPU"); testReport = "⚡ LiteRT-LM GPU 우선 가속 설정됨 (미지원 시 CPU 자동전환)" }
 ChipBtn("🪶 CPU 절전", LiteRtLmBridge.backendPref == "CPU", CW) { LiteRtLmBridge.setBackendPref(ctx, "CPU"); testReport = "🪶 LiteRT-LM CPU 백엔드 설정됨" }
 ChipBtn("🗑️ .litertlm비우기", false, Color(0xFFF87171)) { testReport = LiteRtLmBridge.clearModels(ctx) }
@@ -262,6 +274,12 @@ Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalA
 Text("우선 엔진:", fontSize = ui.subSp, color = CM)
 listOf("AUTO" to "🔄 자동선택", "LITERT" to "⚡ LiteRT 우선", "GGUF" to "🦙 GGUF 우선").forEach { (k, lb) ->
 ChipBtn(lb, LiteRtLmBridge.enginePref == k, if (k == "LITERT") CA else CG) { LiteRtLmBridge.setEnginePref(ctx, k); testReport = "✅ 로컬 우선 엔진: $lb 적용됨" }
+}
+}
+if (SupertonicTtsEngine.dlBusy) {
+Row(Modifier.fillMaxWidth(), SB, CV) {
+Text(SupertonicTtsEngine.dlProgress ?: "⏳ 다운로드 중...", fontSize = ui.subSp, color = CG, maxLines = 1, modifier = Modifier.weight(1f))
+ChipBtn("⏹️ 취소", false, Color(0xFFF87171)) { SupertonicTtsEngine.cancelDownload() }
 }
 }
 }
@@ -279,6 +297,12 @@ OutlinedTextField(value = aiCfg.apiUrl, onValueChange = { val u = aiCfg.copy(api
 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
 OutlinedTextField(value = aiCfg.apiModel, onValueChange = { val u = aiCfg.copy(apiModel = it); onUpdate(u); saveAiCfg(ctx, u) }, label = { Text("AI 호칭 / 모델명 (예: 자비스)") }, singleLine = true, modifier = Modifier.weight(1f))
 OutlinedTextField(value = aiCfg.apiKey, onValueChange = { val u = aiCfg.copy(apiKey = it); onUpdate(u); saveAiCfg(ctx, u) }, label = { Text("API Key (오프라인 비움)") }, singleLine = true, modifier = Modifier.weight(1f))
+}
+if (SupertonicTtsEngine.dlBusy) {
+Row(Modifier.fillMaxWidth(), SB, CV) {
+Text(SupertonicTtsEngine.dlProgress ?: "⏳ 다운로드 중...", fontSize = ui.subSp, color = CG, maxLines = 1, modifier = Modifier.weight(1f))
+ChipBtn("⏹️ 취소", false, Color(0xFFF87171)) { SupertonicTtsEngine.cancelDownload() }
+}
 }
 }
 }

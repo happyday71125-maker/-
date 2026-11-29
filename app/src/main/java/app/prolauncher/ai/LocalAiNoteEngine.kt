@@ -14,7 +14,7 @@ class LocalAiNoteEngine(private val context: Context) {
         if (q.isEmpty()) return@withContext "질문을 입력해 주세요."
         val cfg = loadAiCfg(context).copy(ragOn = true, ragBooks = includeBooks, ragScope = "TOPK", ragTopK = 4)
         val res = buildRagContextSmart(q, cfg, notes, books, SmartMemoClassifier.loadMemoCats(context))
-        if (res.isBlank()) "검색할 메모나 도서가 없습니다." else "🔎 통합 시맨틱·초성 RAG 검색 결과:\n$res"
+        if (res.isBlank()) "검색할 메모나 마크다운 스튜디오 문서가 없습니다." else "🔎 통합 시맨틱·초성 RAG 검색 결과:\n$res"
     }
 }
 

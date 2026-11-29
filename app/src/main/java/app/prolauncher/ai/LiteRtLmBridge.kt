@@ -163,7 +163,7 @@ object LiteRtLmBridge {
      if (ragBlock.isNotEmpty()) { append(ragBlock).append("\n\n[질문]\n") }
      append(userMsg)
     }
-    val ragBadge = if (ragBlock.isNotEmpty()) " · 🗂️RAG" else ""
+    val ragBadge = buildString { if (ragBlock.contains("[실시간 날씨")) append(" · 🌤️날씨"); if (ragBlock.contains("[실시간 웹 검색")) append(" · 🌐웹검색"); if (ragBlock.contains("내 메모")) append(" · 🗂️RAG") }
     val convCfg = ConversationConfig(systemInstruction = Contents.of(sysFinal), samplerConfig = SamplerConfig(topK = 40, topP = 0.95, temperature = temp.coerceIn(0.05f, 1.2f).toDouble()), thinkingConfig = ThinkingConfig(enableThinking = thinkOn), maxOutputToken = effMax)
     var conv: Conversation? = null; val sb = StringBuilder(); var chunks = 0; var tStart = System.currentTimeMillis(); var lastMs = 0L
     try {

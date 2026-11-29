@@ -96,7 +96,8 @@ val q = qRaw.trim(); val low = q.lowercase()
 val useRag = aiCfg.ragOn || wantsMemoRagLookup(q)
 val weatherCtx = if (isWeatherQuery(q)) fetchRealtimeWeatherContext(q) else ""
 val memCtx = if (useRag) buildRagContextSmart(q, aiCfg, notes, books, cats) else ""
-val webCtx = if (ddgWebOn) fetchDuckDuckGoContext(q) else ""
+val webCtx = if (ddgWebOn) { onStream?.invoke("🌐 실시간 웹검색 중..."); val wr = fetchDuckDuckGoContext(q); if (lastWebSearchStatus.isNotBlank()) onStream?.invoke(lastWebSearchStatus + "
+⏳ 답변 작성 중..."); wr } else ""
 val ragContext = listOf(weatherCtx, memCtx, webCtx).filter { it.isNotBlank() }.joinToString(10.toChar().toString() + 10.toChar().toString())
 val liveResp = callLlmHttp(aiCfg.sysPrompt, ragContext, history, q, aiCfg.apiUrl, aiCfg.apiModel, aiCfg.apiKey, onStream, genId, aiCfg.temp, aiCfg.ctxSize, aiCfg.maxTok.coerceAtLeast(512), aiCfg.cpuMode, aiCfg.histTurns)
 if (!liveResp.isNullOrBlank()) return@withContext liveResp
@@ -292,6 +293,7 @@ ChipBtn("🧠 오프라인 단독(GGUF)", aiCfg.apiUrl == "local_gguf" || aiCfg.
 ChipBtn("🦙 외부 Ollama(11434)", aiCfg.apiUrl.contains("11434"), CA) { val u = aiCfg.copy(apiUrl = "ht" + "tp:" + "/" + "/127.0.0.1:11434"); onUpdate(u); saveAiCfg(ctx, u); testReport = "✅ 로컬 Ollama(11434) 연동" }
 val gemUrl = listOf("ht" + "tps:", "", "generativelanguage.googleapis" + ".c" + "om", "v1beta/openai/chat/completions").joinToString("/")
 ChipBtn("✨ Gemini API", aiCfg.apiUrl.contains("googleapis"), CW) { val u = aiCfg.copy(apiUrl = gemUrl, apiModel = if (aiCfg.apiModel.startsWith("gemini")) aiCfg.apiModel else "gemini-2.5-flash"); onUpdate(u); saveAiCfg(ctx, u); testReport = "✨ Gemini API 엔드포인트 설정됨" }
+ChipBtn("🔎 웹검색 테스트", false, CG) { testReport = "⏳ 실시간 웹검색·날씨 점검 중..."; pScope.launch { val w = fetchDuckDuckGoContext("오늘 한국 주요 뉴스"); val wt = fetchRealtimeWeatherContext("서울 날씨"); testReport = "$lastWebSearchStatus" + (if (wt.isNotBlank()) " · 🌤️날씨 정상" else " · ⚠️날씨 실패") + (if (w.isNotBlank()) "\n" + w.lines().take(3).joinToString("\n") else "") } }
 }
 OutlinedTextField(value = aiCfg.apiUrl, onValueChange = { val u = aiCfg.copy(apiUrl = it); onUpdate(u); saveAiCfg(ctx, u) }, label = { Text("모드 또는 서버 주소 (local_gguf / 서버 URL)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {

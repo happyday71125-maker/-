@@ -96,7 +96,7 @@ val q = qRaw.trim(); val low = q.lowercase()
 val useRag = aiCfg.ragOn || wantsMemoRagLookup(q)
 val weatherCtx = if (isWeatherQuery(q)) fetchRealtimeWeatherContext(q) else ""
 val memCtx = if (useRag) buildRagContextSmart(q, aiCfg, notes, books, cats) else ""
-val webCtx = if (ddgWebOn) { onStream?.invoke("🌐 실시간 웹검색 중..."); val wr = fetchDuckDuckGoContext(q); if (lastWebSearchStatus.isNotBlank()) onStream?.invoke(lastWebSearchStatus +  ·" 답변 작성 중..."); wr } else ""
+val webCtx = if (ddgWebOn) { onStream?.invoke("🌐 실시간 웹검색 중..."); val wr = fetchDuckDuckGoContext(q); if (lastWebSearchStatus.isNotBlank()) onStream?.invoke(lastWebSearchStatus + " · 답변 작성 중..."); wr } else ""
 val ragContext = listOf(weatherCtx, memCtx, webCtx).filter { it.isNotBlank() }.joinToString(10.toChar().toString() + 10.toChar().toString())
 val liveResp = callLlmHttp(aiCfg.sysPrompt, ragContext, history, q, aiCfg.apiUrl, aiCfg.apiModel, aiCfg.apiKey, onStream, genId, aiCfg.temp, aiCfg.ctxSize, aiCfg.maxTok.coerceAtLeast(512), aiCfg.cpuMode, aiCfg.histTurns)
 if (!liveResp.isNullOrBlank()) return@withContext liveResp

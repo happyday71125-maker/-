@@ -337,7 +337,7 @@ val engBadgeLb = when {
 val engBadgeCol = if (LiteRtLmBridge.isLoaded || preferLiteRt) CA else CG
 Row(FMW.horizontalScroll(rememberScrollState()), horizontalArrangement = HS6, verticalAlignment = CV) {
 ChipBtn(engBadgeLb, engBarOpen || LiteRtLmBridge.isLoaded || ggufResident, engBadgeCol) { engBarOpen = !engBarOpen }
-ChipBtn(if (aiCfg.ragOn) "🗂️" else "💬", aiCfg.ragOn, CG) { aiCfg = aiCfg.copy(ragOn = !aiCfg.ragOn); saveAiCfg(ctx, aiCfg); aiMsg = if (aiCfg.ragOn) "🗂️ 내 메모·독서 RAG 켜짐" else "💬 일반 AI 챗봇 모드" }
+ChipBtn(if (aiCfg.ragOn) "🗂️" else "💬", aiCfg.ragOn, CG) { aiCfg = aiCfg.copy(ragOn = !aiCfg.ragOn); saveAiCfg(ctx, aiCfg); aiMsg = if (aiCfg.ragOn) "🗂️ 내 메모·마크다운 스튜디오 RAG 켜짐" else "💬 일반 AI 챗봇 모드" }
 ChipBtn("🌐", ddgWebOn, CA) { setDdgWebOn(ctx, !ddgWebOn); aiMsg = if (ddgWebOn) "🌐 DuckDuckGo 실시간 웹 검색 AI 연동 ON" else "🌐 DuckDuckGo 웹 검색 OFF (오프라인 전용)" }
 val cpuIcon = when (aiCfg.cpuMode) { 1 -> "🔋"; 3 -> "🚀"; else -> "⚖️" }
 ChipBtn(cpuIcon, true, CG) { val nxM = if (aiCfg.cpuMode == 1) 2 else if (aiCfg.cpuMode == 2) 3 else 1; val nx = aiCfg.copy(cpuMode = nxM); aiCfg = nx; saveAiCfg(ctx, nx); aiMsg = when (nxM) { 1 -> "🔋 절전(2코어·저발열)"; 3 -> "🚀 고성능(4코어·최고속)"; else -> "⚖️ 균형(3코어·권장)" } }

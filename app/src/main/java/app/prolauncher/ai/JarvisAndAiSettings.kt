@@ -103,7 +103,8 @@ if (!useRag) {
 if (low.contains("요약") || q.lines().size >= 3 || q.length >= 80) return@withContext "✨ [핵심 요약]\n${SMC.summarizeByLength(q, true)}"
 return@withContext "🤖 [오프라인 AI 답변]\n질문하신 '$q'에 대한 답변입니다:\n• 현재 오프라인 상태여서 내장 엔진이 응답했습니다. 로컬 GGUF 모델을 등록하거나 네트워크에 연결하면 상세한 AI 답변을 받을 수 있습니다."
 }
-if (notes.isEmpty()) return@withContext "현재 저장된 메모가 없습니다. [📝 메모] 탭에서 메모를 먼저 작성해 주세요."
+val mdDocsNow = if (aiCfg.ragBooks) loadMarkdownStudioRagDocs() else emptyList()
+    if (notes.isEmpty() && mdDocsNow.isEmpty()) return@withContext "현재 저장된 메모나 마크다운 스튜디오 문서가 없습니다."
 if (low.contains("요약") || low.contains("정리") || low.contains("브리핑") || low.contains("전체")) {
 val imps = notes.filter { SMC.isImportant(it) }
 return@withContext buildString {
@@ -156,7 +157,7 @@ val liteRtPick = androidx.activity.compose.rememberLauncherForActivityResult(and
  if (u != null) { testReport = "⏳ LiteRT-LM (.litertlm) 모델 등록 중..."; pScope.launch { testReport = LiteRtLmBridge.importModelUri(ctx, u) } }
  }
  val embGPick = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { u ->
-if (u != null) { testReport = "⏳ 임베딩젬마2 텍스트 GGUF 등록·검증 중..."; pScope.launch { testReport = importGgufModelUri(ctx, u, true) } }
+if (u != null) { testReport = "⏳ 임베딩젬마2 (.gguf / .litertlm) 등록·검증 중..."; pScope.launch { testReport = importGgufModelUri(ctx, u, true) } }
 }
 val stPick = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenMultipleDocuments()) { us -> if (us.isNotEmpty()) { testReport = "⏳ Supertonic TTS 모델·보이스 파일 등록 중..."; pScope.launch { testReport = SupertonicTtsEngine.importUris(ctx, us) } } }
 val stExpPick = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/zip")) { u -> if (u != null) { testReport = "⏳ Supertonic 모델·보이스 ZIP 백업 내보내는 중..."; pScope.launch { testReport = SupertonicTtsEngine.exportBackupZip(ctx, u) } } }
@@ -240,10 +241,11 @@ ChipBtn("📂 GGUF 파일넣기", false, CG) { chatGPick.launch(arrayOf("*/*")) 
 ChipBtn("📤 GGUF 백업", false, CW) { chatExpPick.launch(findLocalGguf()?.name ?: "local_chat_llm_backup.gguf") }
 }
 Box(Modifier.fillMaxWidth().height(0.8.dp).background(CBDR))
-Text("• 시맨틱 검색 임베딩: " + AiResidentManager.embedName.take(22) + (if (AiResidentManager.embedMb > 0L) " (${AiResidentManager.embedMb}MB)" else ""), fontSize = ui.subSp, color = CW)
+val activeEmbInfo = if (LiteRtLmBridge.embedModelMb > 0L) "⚡LiteRT ${LiteRtLmBridge.embedModelName.take(18)} (${LiteRtLmBridge.embedModelMb}MB)" else if (AiResidentManager.embedMb > 0L) "🦙GGUF ${AiResidentManager.embedName.take(18)} (${AiResidentManager.embedMb}MB)" else "미연결 (.gguf / .litertlm 지원)"
+Text("• 시맨틱 검색 임베딩: $activeEmbInfo", fontSize = ui.subSp, color = CW)
 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-ChipBtn("⬇️ 임베딩젬마2 자동받기", AiResidentManager.embedMb > 0L, CA) { SupertonicTtsEngine.downloadGgufAuto(ctx, true) { testReport = it } }
-ChipBtn("📂 임베딩 파일넣기", false, CA) { embGPick.launch(arrayOf("*/*")) }
+ChipBtn("⬇️ 임베딩젬마2(GGUF) 받기", AiResidentManager.embedMb > 0L, CA) { SupertonicTtsEngine.downloadGgufAuto(ctx, true) { testReport = it } }
+ChipBtn("📂 임베딩(.gguf/.litertlm) 넣기", LiteRtLmBridge.embedModelMb > 0L, CA) { embGPick.launch(arrayOf("*/*")) }
 ChipBtn("📤 임베딩 백업", false, CW) { embExpPick.launch(findEmbedGguf()?.name ?: "embeddinggemma2_backup.gguf") }
 ChipBtn("🗑️ GGUF비우기", false, Color(0xFFF87171)) { testReport = AiResidentManager.clearStorage(ctx) }
 }
@@ -335,8 +337,8 @@ Surface(color = CS2, shape = RoundedCornerShape(13.dp), border = BorderStroke(0.
 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
 Row(Modifier.fillMaxWidth(), SB, CV) {
 Column(Modifier.weight(1f)) {
-Text("🗂️ 내 메모 · 독서대 RAG 연동", fontSize = (ui.subSp.value + 1).sp, fontWeight = FontWeight.Bold, color = CW)
-Text("켜면 저장된 메모와 도서 내용을 근거로 답변합니다", fontSize = ui.subSp, color = CM)
+Text("🗂️ 내 메모 · 마크다운 스튜디오 RAG 연동", fontSize = (ui.subSp.value + 1).sp, fontWeight = FontWeight.Bold, color = CW)
+Text("켜면 내 메모와 마크다운 스튜디오 문서를 근거로 답변합니다", fontSize = ui.subSp, color = CM)
 }
 Switch(checked = aiCfg.ragOn, onCheckedChange = { val u = aiCfg.copy(ragOn = it); onUpdate(u); saveAiCfg(ctx, u) })
 }
@@ -347,7 +349,7 @@ ChipBtn("상위 5건", aiCfg.ragScope == "TOPK" && aiCfg.ragTopK == 5) { val u =
 ChipBtn("상위 10건", aiCfg.ragScope == "TOPK" && aiCfg.ragTopK == 10) { val u = aiCfg.copy(ragScope = "TOPK", ragTopK = 10); onUpdate(u); saveAiCfg(ctx, u) }
 }
 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-ChipBtn("📚 독서대 본문 포함", aiCfg.ragBooks) { val u = aiCfg.copy(ragBooks = !aiCfg.ragBooks); onUpdate(u); saveAiCfg(ctx, u) }
+ChipBtn("✍️ 마크다운 스튜디오 문서 포함", aiCfg.ragBooks) { val u = aiCfg.copy(ragBooks = !aiCfg.ragBooks); onUpdate(u); saveAiCfg(ctx, u) }
 ChipBtn("★ 중요 메모만 참조", aiCfg.ragImpOnly) { val u = aiCfg.copy(ragImpOnly = !aiCfg.ragImpOnly); onUpdate(u); saveAiCfg(ctx, u) }
 }
 }

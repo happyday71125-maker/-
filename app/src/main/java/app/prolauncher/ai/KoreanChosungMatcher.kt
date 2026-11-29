@@ -143,6 +143,7 @@ var wakeWord by androidx.compose.runtime.mutableStateOf("자비스")
 var sleepWord by androidx.compose.runtime.mutableStateOf("쉬어")
 var wakeOnly by androidx.compose.runtime.mutableStateOf(false)
 var ddgWebOn by androidx.compose.runtime.mutableStateOf(false)
+var lastWebSearchStatus by androidx.compose.runtime.mutableStateOf("")
 var wakeFollowUpUntil: Long = 0L
 var lastModelUseMs: Long = System.currentTimeMillis()
 fun optThreads(cpuMode: Int = 2): Int = when (cpuMode) { 1 -> 2; 3 -> 4; else -> 3 }
@@ -234,73 +235,93 @@ suspend fun fetchRealtimeWeatherContext(query: String): String = withContext(Dis
   }.trim()
  }.getOrDefault("")
 }
+private fun cleanHtmlEnt(s: String): String = s
+ .replace(Regex("<[^>]+>"), " ")
+  .replace("&amp;", "&").replace("&quot;", 34.toChar().toString())
+ .replace("&#x27;", 39.toChar().toString()).replace("&#39;", 39.toChar().toString())
+ .replace("&lt;", "<").replace("&gt;", ">").replace("&nbsp;", " ")
+ .replace(Regex("\\s+"), " ").trim()
+
 suspend fun fetchDuckDuckGoContext(query: String): String = withContext(Dispatchers.IO) {
  val q = query.trim(); if (q.isEmpty()) return@withContext ""
+ val t0 = System.currentTimeMillis()
  val enc = java.net.URLEncoder.encode(q, "UTF-8")
  val pr = "ht" + "tps:" + "/" + "/"
- val dom = "duckduckgo" + ".c" + "om"
- val sb = StringBuilder()
- runCatching {
-  val c = (URL(pr + "api." + dom + "/?q=$enc&format=json&no_html=1&skip_disambig=1").openConnection() as HttpURLConnection).apply { requestMethod = "GET"; connectTimeout = 4000; readTimeout = 4000; setRequestProperty("User-Agent", "Mozilla/5.0") }
-  val body = BufferedReader(InputStreamReader(c.inputStream, Charsets.UTF_8)).use { it.readText() }
-  val jo = JSONObject(body)
-  val ans = jo.optString("Answer", "").trim()
-  if (ans.isNotEmpty()) sb.append("• 즉답: ").append(ans.take(240)).append(10.toChar())
-  val abs = jo.optString("AbstractText", "").trim()
-  if (abs.isNotEmpty()) sb.append("• 요약: ").append(abs.take(360)).append(10.toChar())
-  val rel = jo.optJSONArray("RelatedTopics")
-  if (rel != null) { var cnt = 0; for (i in 0 until rel.length()) { val tx = rel.optJSONObject(i)?.optString("Text", "")?.trim() ?: ""; if (tx.isNotEmpty() && cnt < 3) { sb.append("• ").append(tx.take(180)).append(10.toChar()); cnt++ } } }
- }
- if (sb.isEmpty()) {
+ val mobUa = "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
+  val naverDef = async {
   runCatching {
-   val c = (URL(pr + "lite." + dom + "/lite/").openConnection() as HttpURLConnection).apply {
-    requestMethod = "POST"; doOutput = true; connectTimeout = 4500; readTimeout = 4500
-    setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 Chrome/126.0.0.0 Mobile Safari/537.36")
-    setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
+   val u = pr + "search." + "naver" + ".c" + "om/search.naver?where=web&query=$enc"
+   val c = (URL(u).openConnection() as HttpURLConnection).apply {
+    requestMethod = "GET"; connectTimeout = 4500; readTimeout = 5000
+    setRequestProperty("User-Agent", mobUa); setRequestProperty("Accept-Language", "ko-KR,ko;q=0.9")
    }
-   OutputStreamWriter(c.outputStream, Charsets.UTF_8).use { it.write("q=$enc&kl=kr-kr") }
-   if (c.responseCode == 200) {
-    val html = BufferedReader(InputStreamReader(c.inputStream, Charsets.UTF_8)).use { it.readText() }
-    val snips = Regex("class=['\"]result-snippet['\"][^>]*>(.*?)</td>", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE)).findAll(html).map { m -> m.groupValues[1].replace(Regex("<[^>]+>"), " ").replace("&amp;", "&").replace("&quot;", 34.toChar().toString()).replace("&#x27;", 39.toChar().toString()).replace("&lt;", "<").replace("&gt;", ">").replace(Regex("[ ]{2,}"), " ").trim() }.filter { it.length >= 12 }.take(4).toList()
-    snips.forEachIndexed { idx, s -> sb.append("${idx + 1}. ").append(s.take(220)).append(10.toChar()) }
-   }
-  }
+   if (c.responseCode != 200) return@runCatching emptyList<String>()
+   val html = BufferedReader(InputStreamReader(c.inputStream, Charsets.UTF_8)).use { it.readText() }
+   val skip = setOf("더보기", "새 창 열림", "로그인", "전체보기", "이미지", "동영상", "쇼핑", "지도", "도서")
+   Regex("sds-comps-text-type-(?:headline1|body1)[^\"]*[\"][^>]*>(.*?)</span>", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
+    .findAll(html)
+    .map { cleanHtmlEnt(it.groupValues[1]) }
+    .filter { it.length >= 16 && it !in skip && !it.startsWith("http") && !it.contains("죄송합니다") }
+    .distinct().take(4).toList()
+  }.getOrDefault(emptyList())
  }
- if (sb.isEmpty()) {
+
+ val newsDef = async {
   runCatching {
-   val rssUrl = pr + "news" + "." + "google" + ".c" + "om/rss/search?q=$enc&hl=ko&gl=KR&ceid=KR:ko"
-   val c = (URL(rssUrl).openConnection() as HttpURLConnection).apply { requestMethod = "GET"; connectTimeout = 4500; readTimeout = 4500; setRequestProperty("User-Agent", "Mozilla/5.0") }
-   if (c.responseCode == 200) {
-    val xml = BufferedReader(InputStreamReader(c.inputStream, Charsets.UTF_8)).use { it.readText() }
-    val items = Regex("<item>(.*?)</item>", RegexOption.DOT_MATCHES_ALL).findAll(xml).take(4).toList()
-    items.forEachIndexed { idx, m ->
-     val blk = m.groupValues[1]
-     val t = Regex("<title>(?:<!\\[CDATA\\[)?(.*?)(?:\\]\\]>)?</title>", RegexOption.DOT_MATCHES_ALL).find(blk)?.groupValues?.getOrNull(1)?.replace("&amp;", "&")?.replace("&quot;", 34.toChar().toString())?.trim().orEmpty()
-     val pd = Regex("<pubDate>(.*?)</pubDate>").find(blk)?.groupValues?.getOrNull(1)?.take(16).orEmpty()
-     if (t.isNotEmpty()) sb.append("${idx + 1}. $t").append(if (pd.isNotEmpty()) " ($pd)" else "").append(10.toChar())
+   val u = pr + "news" + "." + "google" + ".c" + "om/rss/search?q=$enc&hl=ko&gl=KR&ceid=KR:ko"
+   val c = (URL(u).openConnection() as HttpURLConnection).apply { requestMethod = "GET"; connectTimeout = 4000; readTimeout = 4500; setRequestProperty("User-Agent", "Mozilla/5.0") }
+   if (c.responseCode != 200) return@runCatching emptyList<String>()
+   val xml = BufferedReader(InputStreamReader(c.inputStream, Charsets.UTF_8)).use { it.readText() }
+   Regex("<item>(.*?)</item>", RegexOption.DOT_MATCHES_ALL).findAll(xml).take(3).mapNotNull { m ->
+    val blk = m.groupValues[1]
+    val t = Regex("<title>(?:<!\\[CDATA\\[)?(.*?)(?:\\]\\]>)?</title>", RegexOption.DOT_MATCHES_ALL).find(blk)?.groupValues?.getOrNull(1)?.let { cleanHtmlEnt(it) }.orEmpty()
+    val pd = Regex("<pubDate>(.*?)</pubDate>").find(blk)?.groupValues?.getOrNull(1)?.take(16).orEmpty()
+    if (t.isNotEmpty()) (if (pd.isNotEmpty()) "$t ($pd)" else t) else null
+   }.toList()
+  }.getOrDefault(emptyList())
+ } val wikiDef = async {
+  runCatching {
+   val u = pr + "ko" + "." + "wikipedia" + ".o" + "rg/w/api.php?action=query&list=search&srsearch=$enc&format=json&utf8=1&srlimit=2"
+   val c = (URL(u).openConnection() as HttpURLConnection).apply { requestMethod = "GET"; connectTimeout = 3500; readTimeout = 3500; setRequestProperty("User-Agent", "Mozilla/5.0") }
+   if (c.responseCode != 200) return@runCatching emptyList<String>()
+   val arr = JSONObject(BufferedReader(InputStreamReader(c.inputStream, Charsets.UTF_8)).use { it.readText() }).optJSONObject("query")?.optJSONArray("search") ?: return@runCatching emptyList<String>()
+   buildList {
+    for (i in 0 until arr.length()) {
+     val o = arr.getJSONObject(i)
+     val t = o.optString("title", ""); val sn = cleanHtmlEnt(o.optString("snippet", ""))
+     if (t.isNotEmpty() && sn.length >= 10) add("[$t] ${sn.take(150)}")
     }
    }
-  }
+  }.getOrDefault(emptyList())
  }
- if (sb.isEmpty()) {
+
+ val ddgDef = async {
   runCatching {
-   val wUrl = pr + "ko" + "." + "wikipedia" + ".o" + "rg/w/api.php?action=query&list=search&srsearch=$enc&format=json&utf8=1&srlimit=3"
-   val c = (URL(wUrl).openConnection() as HttpURLConnection).apply { requestMethod = "GET"; connectTimeout = 4000; readTimeout = 4000; setRequestProperty("User-Agent", "Mozilla/5.0") }
-   if (c.responseCode == 200) {
-    val arr = JSONObject(BufferedReader(InputStreamReader(c.inputStream, Charsets.UTF_8)).use { it.readText() }).optJSONObject("query")?.optJSONArray("search")
-    if (arr != null) {
-     for (i in 0 until arr.length()) {
-      val o = arr.getJSONObject(i)
-      val t = o.optString("title", ""); val sn = o.optString("snippet", "").replace(Regex("<[^>]+>"), "").trim()
-      if (t.isNotEmpty()) sb.append("• [$t] ${sn.take(180)}").append(10.toChar())
-     }
-    }
-   }
-  }
+   val dom = "duckduckgo" + ".c" + "om"
+   val c = (URL(pr + "api." + dom + "/?q=$enc&format=json&no_html=1&skip_disambig=1").openConnection() as HttpURLConnection).apply { requestMethod = "GET"; connectTimeout = 3000; readTimeout = 3000; setRequestProperty("User-Agent", "Mozilla/5.0") }
+   val jo = JSONObject(BufferedReader(InputStreamReader(c.inputStream, Charsets.UTF_8)).use { it.readText() })
+   listOf(jo.optString("Answer", "").trim(), jo.optString("AbstractText", "").trim()).filter { it.isNotEmpty() }.map { it.take(220) }
+  }.getOrDefault(emptyList())
  }
+
+ val nHits = naverDef.await(); val gHits = newsDef.await(); val wHits = wikiDef.await(); val dHits = ddgDef.await()
+ val sb = StringBuilder(); var tot = 0
+ nHits.forEach { s -> tot++; sb.append("${tot}. [웹] ").append(s.take(210)).append(10.toChar()) }
+ gHits.forEach { s -> tot++; sb.append("${tot}. [뉴스] ").append(s.take(180)).append(10.toChar()) }
+ if (tot < 4) wHits.forEach { s -> tot++; sb.append("${tot}. [위키] ").append(s.take(180)).append(10.toChar()) }
+ dHits.forEach { s -> tot++; sb.append("${tot}. [DDG] ").append(s.take(200)).append(10.toChar()) }
+ val sec = ((System.currentTimeMillis() - t0).coerceAtLeast(100L)) / 1000f
+ val srcParts = buildList {
+  if (nHits.isNotEmpty()) add("네이버웹 ${nHits.size}")
+  if (gHits.isNotEmpty()) add("뉴스 ${gHits.size}")
+  if (wHits.isNotEmpty() && (nHits.size + gHits.size) < 4) add("위키 ${wHits.size}")
+  if (dHits.isNotEmpty()) add("DDG ${dHits.size}")
+ }
+ lastWebSearchStatus = if (tot > 0) "🌐 웹검색 성공 (${srcParts.joinToString(" · ")} · %.1f초)".format(java.util.Locale.US, sec) else "⚠️ 웹검색 0건 (네트워크 확인 · %.1f초)".format(java.util.Locale.US, sec)
  val out = sb.toString().trim()
- if (out.isEmpty()) "" else "[실시간 웹 검색 결과]" + 10.toChar() + out
+ if (out.isEmpty()) "" else "[실시간 웹 검색 결과 · ${tot}건]" + 10.toChar() + out
 }
+ 
 
 fun matchWakePhrase(raw: String, customW: String = wakeWord): Pair<Boolean, String> { val t = raw.trim(); if (t.isEmpty()) return false to ""; val cw = customW.trim().ifEmpty { "자비스" }; val cands = linkedSetOf(cw, "헤이 $cw", "${cw}야", "${cw}아", "자비스", "헤이 자비스", "자비스야", "헤이 구글", "오케이 구글", "비서야", "프로야").filter { it.isNotBlank() }.sortedByDescending { it.length }; val nsT = t.replace(" ", ""); for (w in cands) { val idx = t.indexOf(w, ignoreCase = true); if (idx >= 0 && idx <= 8) { val rem = (t.substring(0, idx) + " " + t.substring(idx + w.length)).replace(Regex("^[,.!?~ ]+"), "").trim(); return true to rem }; val nsW = w.replace(" ", ""); if (nsW.length >= 2 && nsT.startsWith(nsW, ignoreCase = true)) { var consumed = 0; var rIdx = 0; while (rIdx < t.length && consumed < nsW.length) { if (t[rIdx] != ' ') consumed++; rIdx++ }; val rem = t.substring(rIdx).replace(Regex("^[,.!?~ ]+"), "").trim(); return true to rem } }; return false to t }
 fun isGgufFile(f: java.io.File): Boolean = f.isFile && f.length() > 1048576L && (f.name.endsWith(".gguf", true) || runCatching { val b = ByteArray(4); java.io.FileInputStream(f).use { it.read(b) == 4 && String(b, Charsets.US_ASCII) == "GGUF" } }.getOrDefault(false))
@@ -390,7 +411,7 @@ var s = raw
 }
 fun cleanThink(s: String, sysPrompt: String = ""): String { val nl = 10.toChar().toString(); val sIdx = s.indexOf("<think>"); val eIdx = s.indexOf("</think>"); val th = if (sIdx >= 0 && eIdx > sIdx) s.substring(sIdx + 7, eIdx).trim() else ""; val body0 = (if (sIdx >= 0 && eIdx > sIdx) s.removeRange(sIdx, eIdx + 8) else s).replace("<think>", "").replace("</think>", "").trim(); val body = stripPromptEcho(body0, sysPrompt); return if (thinkOn && th.isNotEmpty()) ("💭 [추론 과정]" + nl + th + (if (body.isNotEmpty()) nl + "────────────" + nl + body else "")) else body.ifBlank { th } }
 fun formatStreamText(raw: String, done: Boolean): String { if (done) return cleanThink(raw); val ho = raw.contains("<think>"); val hc = raw.contains("</think>"); return if (!thinkOn) { if (ho && !hc) "💭 답변 정리 중..." else cleanThink(raw) } else { if (ho && !hc) "💭 [추론 중...]\n" + raw.substringAfter("<think>").trimStart() else cleanThink(raw) } }
-suspend fun runLocalGguf(f: java.io.File, sysPrompt: String, history: List<ChatMsg>, userMsg: String, onStream: ((String) -> Unit)? = null, genId: Long = 0L, temp: Float = 0.5f, ctxSize: Int = 2048, maxTok: Int = 512, cpuMode: Int = 2, histTurns: Int = 2): String? { if (!ProLlamaJni.ready) return null; lastModelUseMs = System.currentTimeMillis(); llmMutex.lock(); try { return runCatching { val path = f.absolutePath; if (ggufModelPtr == 0L || ggufLoadedPath != path) { releaseGguf(); System.gc(); var ptr = ProLlamaJni.loadModelBytes(path.toByteArray(Charsets.UTF_8)); if (ptr == 0L) { releaseEmbedGguf(); System.gc(); ptr = ProLlamaJni.loadModelBytes(path.toByteArray(Charsets.UTF_8)) }; if (ptr == 0L) return@runCatching null; ggufModelPtr = ptr; ggufLoadedPath = path;  ggufResident = true;AiResidentManager.gemmaName = f.name; AiResidentManager.gemmaMb = f.length() / 1048576L }; val hLim = (histTurns.coerceIn(0, 20)) * 2; val hist = if (hLim <= 0) "" else history.takeLast(hLim).joinToString("\n") { (if (it.isUser) "U: " else "A: ") + it.text.substringBefore("\n\n⏱️").substringBefore("\n⏱️").substringAfter("────────────", it.text.substringBefore("\n\n⏱️")).replace("▍", "").take(110) }; val effMax = maxTok.coerceIn(256, 8192); val dynCtx = maxOf(ctxSize, effMax + 256).coerceIn(1024, 32768); val hasRag = sysPrompt.contains("\n\n[참고"); val baseSys0 = (if (hasRag) sysPrompt.substringBefore("\n\n[참고") else sysPrompt).take(220); val ragPart = if (hasRag) ("[참고" + sysPrompt.substringAfter("\n\n[참고")).take(((dynCtx - effMax - 320).coerceAtLeast(512) * 2).coerceIn(1200, 10000)).trim() else ""; val shortSys = baseSys0 + (if (ragPart.isNotEmpty()) "\n반드시 [참고 자료] 내용을 근거로 한국어로 정확히 답변하세요." else ""); val fullS = if (hist.isBlank()) shortSys else "$shortSys\n$hist"; val effUserMsg = if (ragPart.isEmpty()) userMsg else "$ragPart\n\n[질문]\n$userMsg"; val ragTag = if (ragPart.isNotEmpty()) " · 🗂️RAG" else ""; val ths = optThreads(cpuMode); val sleepMs = if (cpuMode == 1) 7L else if (cpuMode == 2) 1L else 0L; val liveSb = StringBuilder(); var lastMs = 0L; var tokCnt = 0; var tStart = System.currentTimeMillis(); ProLlamaJni.resetAbort(); val cb = TokenCallback { chunk -> if (genId != 0L && genId != activeGenId) false else { if (tokCnt == 0) tStart = System.currentTimeMillis(); tokCnt += 1; val pc = String(chunk, Charsets.UTF_8); liveSb.append(pc); if (streamOn && onStream != null) { val now = System.currentTimeMillis(); if (now - lastMs >= 25L || pc.indexOf(10.toChar()) >= 0 || pc.contains('.') || pc.contains('!') || pc.contains('?')) { lastMs = now; val sn = formatStreamText(liveSb.toString(), false); if (sn.isNotBlank()) { val el = ((now - tStart).coerceAtLeast(50L)) / 1000f; val badge = "\n\n⏱️ %.1f tok/s · %d/%d토큰 · ctx %d · 기억 %d대화".format(java.util.Locale.US, tokCnt / el, tokCnt, effMax, dynCtx, histTurns); runCatching { onStream.invoke(sn + badge) } } } }; if (sleepMs > 0L) runCatching { Thread.sleep(sleepMs) }; true } }; val outB = ProLlamaJni.generateStreamBytes(ggufModelPtr, fullS.toByteArray(Charsets.UTF_8), effUserMsg.toByteArray(Charsets.UTF_8), effMax, temp.coerceIn(0f, 1.2f), dynCtx, ths, cb); lastModelUseMs = System.currentTimeMillis(); val cl = cleanThink(String(outB, Charsets.UTF_8).ifBlank { liveSb.toString() }.trim(), sysPrompt).takeIf { it.isNotBlank() } ?: return@runCatching null; val totEl = ((System.currentTimeMillis() - tStart).coerceAtLeast(50L)) / 1000f; val tc = tokCnt.coerceAtLeast(1); val finOut = cl + "\n\n⏱️ %.1f tok/s (%.1f초) · %d/%d토큰 · ctx %d · 기억 %d대화".format(java.util.Locale.US, tc / totEl, totEl, tc, effMax, dynCtx, histTurns); if (streamOn && onStream != null) runCatching { onStream.invoke(finOut) }; finOut }.onFailure { releaseGguf() }.getOrNull() } finally { lastModelUseMs = System.currentTimeMillis(); llmMutex.unlock() } }
+suspend fun runLocalGguf(f: java.io.File, sysPrompt: String, history: List<ChatMsg>, userMsg: String, onStream: ((String) -> Unit)? = null, genId: Long = 0L, temp: Float = 0.5f, ctxSize: Int = 2048, maxTok: Int = 512, cpuMode: Int = 2, histTurns: Int = 2): String? { if (!ProLlamaJni.ready) return null; lastModelUseMs = System.currentTimeMillis(); llmMutex.lock(); try { return runCatching { val path = f.absolutePath; if (ggufModelPtr == 0L || ggufLoadedPath != path) { releaseGguf(); System.gc(); var ptr = ProLlamaJni.loadModelBytes(path.toByteArray(Charsets.UTF_8)); if (ptr == 0L) { releaseEmbedGguf(); System.gc(); ptr = ProLlamaJni.loadModelBytes(path.toByteArray(Charsets.UTF_8)) }; if (ptr == 0L) return@runCatching null; ggufModelPtr = ptr; ggufLoadedPath = path;  ggufResident = true;AiResidentManager.gemmaName = f.name; AiResidentManager.gemmaMb = f.length() / 1048576L }; val hLim = (histTurns.coerceIn(0, 20)) * 2; val hist = if (hLim <= 0) "" else history.takeLast(hLim).joinToString("\n") { (if (it.isUser) "U: " else "A: ") + it.text.substringBefore("\n\n⏱️").substringBefore("\n⏱️").substringAfter("────────────", it.text.substringBefore("\n\n⏱️")).replace("▍", "").take(110) }; val effMax = maxTok.coerceIn(256, 8192); val dynCtx = maxOf(ctxSize, effMax + 256).coerceIn(1024, 32768); val hasRag = sysPrompt.contains("\n\n[참고"); val baseSys0 = (if (hasRag) sysPrompt.substringBefore("\n\n[참고") else sysPrompt).take(220); val ragPart = if (hasRag) ("[참고" + sysPrompt.substringAfter("\n\n[참고")).take(((dynCtx - effMax - 320).coerceAtLeast(512) * 2).coerceIn(1200, 10000)).trim() else ""; val shortSys = baseSys0 + (if (ragPart.isNotEmpty()) "\n반드시 [참고 자료] 내용을 근거로 한국어로 정확히 답변하세요." else ""); val fullS = if (hist.isBlank()) shortSys else "$shortSys\n$hist"; val effUserMsg = if (ragPart.isEmpty()) userMsg else "$ragPart\n\n[질문]\n$userMsg"; val ragTag = buildString { if (ragPart.contains("[실시간 날씨")) append(" · 🌤️날씨"); if (ragPart.contains("[실시간 웹 검색")) append(" · 🌐웹검색"); if (ragPart.contains("내 메모")) append(" · 🗂️RAG") }; val ths = optThreads(cpuMode); val sleepMs = if (cpuMode == 1) 7L else if (cpuMode == 2) 1L else 0L; val liveSb = StringBuilder(); var lastMs = 0L; var tokCnt = 0; var tStart = System.currentTimeMillis(); ProLlamaJni.resetAbort(); val cb = TokenCallback { chunk -> if (genId != 0L && genId != activeGenId) false else { if (tokCnt == 0) tStart = System.currentTimeMillis(); tokCnt += 1; val pc = String(chunk, Charsets.UTF_8); liveSb.append(pc); if (streamOn && onStream != null) { val now = System.currentTimeMillis(); if (now - lastMs >= 25L || pc.indexOf(10.toChar()) >= 0 || pc.contains('.') || pc.contains('!') || pc.contains('?')) { lastMs = now; val sn = formatStreamText(liveSb.toString(), false); if (sn.isNotBlank()) { val el = ((now - tStart).coerceAtLeast(50L)) / 1000f; val badge = "\n\n⏱️ %.1f tok/s · %d/%d토큰 · ctx %d · 기억 %d대화".format(java.util.Locale.US, tokCnt / el, tokCnt, effMax, dynCtx, histTurns); runCatching { onStream.invoke(sn + badge) } } } }; if (sleepMs > 0L) runCatching { Thread.sleep(sleepMs) }; true } }; val outB = ProLlamaJni.generateStreamBytes(ggufModelPtr, fullS.toByteArray(Charsets.UTF_8), effUserMsg.toByteArray(Charsets.UTF_8), effMax, temp.coerceIn(0f, 1.2f), dynCtx, ths, cb); lastModelUseMs = System.currentTimeMillis(); val cl = cleanThink(String(outB, Charsets.UTF_8).ifBlank { liveSb.toString() }.trim(), sysPrompt).takeIf { it.isNotBlank() } ?: return@runCatching null; val totEl = ((System.currentTimeMillis() - tStart).coerceAtLeast(50L)) / 1000f; val tc = tokCnt.coerceAtLeast(1); val finOut = cl + "\n\n⏱️ %.1f tok/s (%.1f초) · %d/%d토큰 · ctx %d · 기억 %d대화".format(java.util.Locale.US, tc / totEl, totEl, tc, effMax, dynCtx, histTurns); if (streamOn && onStream != null) runCatching { onStream.invoke(finOut) }; finOut }.onFailure { releaseGguf() }.getOrNull() } finally { lastModelUseMs = System.currentTimeMillis(); llmMutex.unlock() } }
 fun parseAns(r: String, allowRawHtml: Boolean = false): String? = r.trim().takeIf { it.isNotEmpty() && (allowRawHtml || (!it.startsWith("<!DOCTYPE", true) && !it.startsWith("<html", true))) }?.let { s ->
 val raw = if (!s.startsWith("\u007B")) s else runCatching {
 val o = JSONObject(s); val c0 = o.optJSONArray("choices")?.optJSONObject(0); val m0 = c0?.optJSONObject("message")

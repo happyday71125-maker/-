@@ -279,7 +279,8 @@ suspend fun fetchDuckDuckGoContext(query: String): String = withContext(Dispatch
     if (t.isNotEmpty()) (if (pd.isNotEmpty()) "$t ($pd)" else t) else null
    }.toList()
   }.getOrDefault(emptyList())
- } val wikiDef = async {
+ }
+ val wikiDef = async {
   runCatching {
    val u = pr + "ko" + "." + "wikipedia" + ".o" + "rg/w/api.php?action=query&list=search&srsearch=$enc&format=json&utf8=1&srlimit=2"
    val c = (URL(u).openConnection() as HttpURLConnection).apply { requestMethod = "GET"; connectTimeout = 3500; readTimeout = 3500; setRequestProperty("User-Agent", "Mozilla/5.0") }

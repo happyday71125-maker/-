@@ -154,6 +154,86 @@ fun matchSleepPhrase(raw: String, customS: String = sleepWord): Boolean { val t 
 fun setWakeOnly(ctx: Context, on: Boolean) { wakeOnly = on; if (!on) wakeFollowUpUntil = 0L; ctx.getSharedPreferences("pl_ai_v2_prefs", 0).edit().putBoolean("jarvis_wake_only", on).apply() }
 fun setDdgWebOn(ctx: Context, on: Boolean) { ddgWebOn = on; ctx.getSharedPreferences("pl_ai_v2_prefs", 0).edit().putBoolean("ai_ddg_web_on", on).apply() }
 fun wantsMemoRagLookup(q: String): Boolean { val t = q.replace(" ", ""); return listOf("내메모", "음성메모", "메모에서", "메모찾", "메모조회", "메모알려", "메모보여", "메모읽어", "메모검색", "저장한메모", "적어둔", "기록한", "마크다운", "작성한문서", "작성문서", "내문서", "문서함", "문서에서", "초안").any { t.contains(it) } }
+fun currentKoreaDateTimeStr(): String = runCatching {
+ java.text.SimpleDateFormat("yyyy년 M월 d일 (E) a h시 m분", java.util.Locale.KOREA).format(java.util.Date())
+}.getOrDefault("")
+fun isWeatherQuery(q: String): Boolean {
+ val t = q.replace(" ", "")
+ return listOf("날씨", "기온", "온도", "비와", "비오", "눈와", "눈오", "우산", "강수", "일기예보", "습도", "추워", "더워").any { t.contains(it) }
+}
+private fun wmoWeatherKo(code: Int): String = when (code) {
+ 0 -> "맑음"; 1 -> "대체로 맑음"; 2 -> "구름 조금"; 3 -> "흐림"
+ 45, 48 -> "안개"; 51, 53, 55, 56, 57 -> "이슬비"
+ 61, 63, 65, 66, 67 -> "비"; 71, 73, 75, 77 -> "눈"
+ 80, 81, 82 -> "소나기"; 85, 86 -> "눈보라"; 95, 96, 99 -> "뇌우"
+ else -> "구름 많음"
+}
+suspend fun fetchRealtimeWeatherContext(query: String): String = withContext(Dispatchers.IO) {
+ val krCities = listOf(
+  Triple("서울", 37.5665, 126.9780), Triple("부산", 35.1796, 129.0756), Triple("대구", 35.8714, 128.6014),
+  Triple("인천", 37.4563, 126.7052), Triple("광주", 35.1595, 126.8526), Triple("대전", 36.3504, 127.3845),
+  Triple("울산", 35.5384, 129.3114), Triple("세종", 36.4800, 127.2890), Triple("수원", 37.2636, 127.0286),
+  Triple("용인", 37.2411, 127.1776), Triple("성남", 37.4200, 127.1267), Triple("고양", 37.6584, 126.8320),
+  Triple("천안", 36.8151, 127.1139), Triple("아산", 36.7898, 127.0018), Triple("청주", 36.6424, 127.4890),
+  Triple("전주", 35.8242, 127.1480), Triple("창원", 35.2280, 128.6811), Triple("제주", 33.4996, 126.5312),
+  Triple("춘천", 37.8813, 127.7298), Triple("강릉", 37.7519, 128.8761), Triple("포항", 36.0190, 129.3435),
+  Triple("안산", 37.3219, 126.8309), Triple("안양", 37.3943, 126.9568), Triple("화성", 37.1995, 126.8312),
+  Triple("평택", 36.9921, 127.1129), Triple("구미", 36.1195, 128.3446), Triple("여수", 34.7604, 127.6622),
+  Triple("순천", 34.9506, 127.4872), Triple("목포", 34.8118, 126.3922), Triple("원주", 37.3422, 127.9202),
+  Triple("김해", 35.2285, 128.8894), Triple("진주", 35.1800, 128.1076)
+ )
+ var chosen = krCities.firstOrNull { query.contains(it.first) }
+ val pr = "ht" + "tps:" + "/" + "/"
+ val om = "open-meteo" + ".c" + "om"
+ if (chosen == null) {
+  val cityGuess = Regex("([가-힣]{2,5})(?:시|군|구|동)?\\s*(?:오늘|내일|지금|현재)?\\s*(?:날씨|기온|온도|비|눈)").find(query)?.groupValues?.getOrNull(1)?.takeIf { it !in listOf("오늘", "내일", "지금", "현재", "우리", "여기", "동네", "주말", "이번주") }
+  if (!cityGuess.isNullOrBlank()) {
+   runCatching {
+    val enc = java.net.URLEncoder.encode(cityGuess, "UTF-8")
+    val c = (URL(pr + "geocoding-api." + om + "/v1/search?name=$enc&count=5&language=ko&format=json").openConnection() as HttpURLConnection).apply { requestMethod = "GET"; connectTimeout = 3500; readTimeout = 3500; setRequestProperty("User-Agent", "Mozilla/5.0") }
+    val arr = JSONObject(BufferedReader(InputStreamReader(c.inputStream, Charsets.UTF_8)).use { it.readText() }).optJSONArray("results")
+    if (arr != null && arr.length() > 0) {
+     var pick = arr.getJSONObject(0)
+     for (i in 0 until arr.length()) { val o = arr.getJSONObject(i); if (o.optString("country_code") == "KR") { pick = o; break } }
+     chosen = Triple(pick.optString("name", cityGuess), pick.getDouble("latitude"), pick.getDouble("longitude"))
+    }
+   }
+  }
+ }
+ if (chosen == null) {
+  runCatching {
+   val c = (URL(pr + "ipwho" + ".is/").openConnection() as HttpURLConnection).apply { requestMethod = "GET"; connectTimeout = 2500; readTimeout = 2500; setRequestProperty("User-Agent", "Mozilla/5.0") }
+   val jo = JSONObject(BufferedReader(InputStreamReader(c.inputStream, Charsets.UTF_8)).use { it.readText() })
+   if (jo.optBoolean("success", false)) {
+    val lat = jo.optDouble("latitude", Double.NaN); val lon = jo.optDouble("longitude", Double.NaN)
+    if (!lat.isNaN() && !lon.isNaN()) chosen = Triple(jo.optString("city", "현재 위치").ifBlank { "현재 위치" }, lat, lon)
+   }
+  }
+ }
+ val loc = chosen ?: Triple("서울", 37.5665, 126.9780)
+ runCatching {
+  val url = pr + "api." + om + "/v1/forecast?latitude=${loc.second}&longitude=${loc.third}&current=temperature_2m,relative_humidity_2m,apparent_temperature,precipitation,weather_code,wind_speed_10m&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max,weather_code&timezone=auto&forecast_days=2"
+  val c = (URL(url).openConnection() as HttpURLConnection).apply { requestMethod = "GET"; connectTimeout = 4500; readTimeout = 4500; setRequestProperty("User-Agent", "Mozilla/5.0") }
+  val jo = JSONObject(BufferedReader(InputStreamReader(c.inputStream, Charsets.UTF_8)).use { it.readText() })
+  val cur = jo.optJSONObject("current") ?: return@withContext ""
+  val temp = cur.optDouble("temperature_2m"); val feel = cur.optDouble("apparent_temperature")
+  val hum = cur.optInt("relative_humidity_2m"); val prec = cur.optDouble("precipitation")
+  val wind = cur.optDouble("wind_speed_10m"); val wTxt = wmoWeatherKo(cur.optInt("weather_code"))
+  val d = jo.optJSONObject("daily")
+  val tMax = d?.optJSONArray("temperature_2m_max"); val tMin = d?.optJSONArray("temperature_2m_min")
+  val pPop = d?.optJSONArray("precipitation_probability_max"); val dCode = d?.optJSONArray("weather_code")
+  buildString {
+   append("[실시간 날씨 정보 · ${loc.first} (${currentKoreaDateTimeStr()})]\n")
+   append("• 현재: $wTxt, 기온 ${temp}°C (체감 ${feel}°C), 습도 ${hum}%, 강수량 ${prec}mm, 풍속 ${wind}km/h\n")
+   if (tMax != null && tMin != null && tMax.length() >= 1) {
+    append("• 오늘 예보: ${wmoWeatherKo(dCode?.optInt(0) ?: 0)}, 최저 ${tMin.optDouble(0)}°C / 최고 ${tMax.optDouble(0)}°C, 강수확률 ${pPop?.optInt(0) ?: 0}%\n")
+   }
+   if (tMax != null && tMin != null && tMax.length() >= 2) {
+    append("• 내일 예보: ${wmoWeatherKo(dCode?.optInt(1) ?: 0)}, 최저 ${tMin.optDouble(1)}°C / 최고 ${tMax.optDouble(1)}°C, 강수확률 ${pPop?.optInt(1) ?: 0}%")
+   }
+  }.trim()
+ }.getOrDefault("")
+}
 suspend fun fetchDuckDuckGoContext(query: String): String = withContext(Dispatchers.IO) {
  val q = query.trim(); if (q.isEmpty()) return@withContext ""
  val enc = java.net.URLEncoder.encode(q, "UTF-8")
@@ -161,9 +241,11 @@ suspend fun fetchDuckDuckGoContext(query: String): String = withContext(Dispatch
  val dom = "duckduckgo" + ".c" + "om"
  val sb = StringBuilder()
  runCatching {
-  val c = (URL(pr + "api." + dom + "/?q=$enc&format=json&no_html=1&skip_disambig=1").openConnection() as HttpURLConnection).apply { requestMethod = "GET"; connectTimeout = 4500; readTimeout = 4500; setRequestProperty("User-Agent", "Mozilla/5.0") }
+  val c = (URL(pr + "api." + dom + "/?q=$enc&format=json&no_html=1&skip_disambig=1").openConnection() as HttpURLConnection).apply { requestMethod = "GET"; connectTimeout = 4000; readTimeout = 4000; setRequestProperty("User-Agent", "Mozilla/5.0") }
   val body = BufferedReader(InputStreamReader(c.inputStream, Charsets.UTF_8)).use { it.readText() }
   val jo = JSONObject(body)
+  val ans = jo.optString("Answer", "").trim()
+  if (ans.isNotEmpty()) sb.append("• 즉답: ").append(ans.take(240)).append(10.toChar())
   val abs = jo.optString("AbstractText", "").trim()
   if (abs.isNotEmpty()) sb.append("• 요약: ").append(abs.take(360)).append(10.toChar())
   val rel = jo.optJSONArray("RelatedTopics")
@@ -171,15 +253,55 @@ suspend fun fetchDuckDuckGoContext(query: String): String = withContext(Dispatch
  }
  if (sb.isEmpty()) {
   runCatching {
-   val c = (URL(pr + "html." + dom + "/lite/?q=$enc").openConnection() as HttpURLConnection).apply { requestMethod = "GET"; connectTimeout = 5000; readTimeout = 5000; setRequestProperty("User-Agent", "Mozilla/5.0") }
-   val html = BufferedReader(InputStreamReader(c.inputStream, Charsets.UTF_8)).use { it.readText() }
-   val snips = Regex("class=['\"]result-snippet['\"][^>]*>(.*?)</td>", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE)).findAll(html).map { m -> m.groupValues[1].replace(Regex("<[^>]+>"), " ").replace("&amp;", "&").replace("&quot;", 34.toChar().toString()).replace("&#x27;", 39.toChar().toString()).replace("&lt;", "<").replace("&gt;", ">").replace(Regex("[ ]{2,}"), " ").trim() }.filter { it.length >= 12 }.take(4).toList()
-   snips.forEachIndexed { idx, s -> sb.append("${idx + 1}. ").append(s.take(220)).append(10.toChar()) }
+   val c = (URL(pr + "lite." + dom + "/lite/").openConnection() as HttpURLConnection).apply {
+    requestMethod = "POST"; doOutput = true; connectTimeout = 4500; readTimeout = 4500
+    setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 Chrome/126.0.0.0 Mobile Safari/537.36")
+    setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
+   }
+   OutputStreamWriter(c.outputStream, Charsets.UTF_8).use { it.write("q=$enc&kl=kr-kr") }
+   if (c.responseCode == 200) {
+    val html = BufferedReader(InputStreamReader(c.inputStream, Charsets.UTF_8)).use { it.readText() }
+    val snips = Regex("class=['\"]result-snippet['\"][^>]*>(.*?)</td>", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE)).findAll(html).map { m -> m.groupValues[1].replace(Regex("<[^>]+>"), " ").replace("&amp;", "&").replace("&quot;", 34.toChar().toString()).replace("&#x27;", 39.toChar().toString()).replace("&lt;", "<").replace("&gt;", ">").replace(Regex("[ ]{2,}"), " ").trim() }.filter { it.length >= 12 }.take(4).toList()
+    snips.forEachIndexed { idx, s -> sb.append("${idx + 1}. ").append(s.take(220)).append(10.toChar()) }
+   }
+  }
+ }
+ if (sb.isEmpty()) {
+  runCatching {
+   val rssUrl = pr + "news" + "." + "google" + ".c" + "om/rss/search?q=$enc&hl=ko&gl=KR&ceid=KR:ko"
+   val c = (URL(rssUrl).openConnection() as HttpURLConnection).apply { requestMethod = "GET"; connectTimeout = 4500; readTimeout = 4500; setRequestProperty("User-Agent", "Mozilla/5.0") }
+   if (c.responseCode == 200) {
+    val xml = BufferedReader(InputStreamReader(c.inputStream, Charsets.UTF_8)).use { it.readText() }
+    val items = Regex("<item>(.*?)</item>", RegexOption.DOT_MATCHES_ALL).findAll(xml).take(4).toList()
+    items.forEachIndexed { idx, m ->
+     val blk = m.groupValues[1]
+     val t = Regex("<title>(?:<!\\[CDATA\\[)?(.*?)(?:\\]\\]>)?</title>", RegexOption.DOT_MATCHES_ALL).find(blk)?.groupValues?.getOrNull(1)?.replace("&amp;", "&")?.replace("&quot;", 34.toChar().toString())?.trim().orEmpty()
+     val pd = Regex("<pubDate>(.*?)</pubDate>").find(blk)?.groupValues?.getOrNull(1)?.take(16).orEmpty()
+     if (t.isNotEmpty()) sb.append("${idx + 1}. $t").append(if (pd.isNotEmpty()) " ($pd)" else "").append(10.toChar())
+    }
+   }
+  }
+ }
+ if (sb.isEmpty()) {
+  runCatching {
+   val wUrl = pr + "ko" + "." + "wikipedia" + ".o" + "rg/w/api.php?action=query&list=search&srsearch=$enc&format=json&utf8=1&srlimit=3"
+   val c = (URL(wUrl).openConnection() as HttpURLConnection).apply { requestMethod = "GET"; connectTimeout = 4000; readTimeout = 4000; setRequestProperty("User-Agent", "Mozilla/5.0") }
+   if (c.responseCode == 200) {
+    val arr = JSONObject(BufferedReader(InputStreamReader(c.inputStream, Charsets.UTF_8)).use { it.readText() }).optJSONObject("query")?.optJSONArray("search")
+    if (arr != null) {
+     for (i in 0 until arr.length()) {
+      val o = arr.getJSONObject(i)
+      val t = o.optString("title", ""); val sn = o.optString("snippet", "").replace(Regex("<[^>]+>"), "").trim()
+      if (t.isNotEmpty()) sb.append("• [$t] ${sn.take(180)}").append(10.toChar())
+     }
+    }
+   }
   }
  }
  val out = sb.toString().trim()
- if (out.isEmpty()) "" else "[DuckDuckGo 실시간 웹 검색 결과]" + 10.toChar() + out
- }
+ if (out.isEmpty()) "" else "[실시간 웹 검색 결과]" + 10.toChar() + out
+}
+
 fun matchWakePhrase(raw: String, customW: String = wakeWord): Pair<Boolean, String> { val t = raw.trim(); if (t.isEmpty()) return false to ""; val cw = customW.trim().ifEmpty { "자비스" }; val cands = linkedSetOf(cw, "헤이 $cw", "${cw}야", "${cw}아", "자비스", "헤이 자비스", "자비스야", "헤이 구글", "오케이 구글", "비서야", "프로야").filter { it.isNotBlank() }.sortedByDescending { it.length }; val nsT = t.replace(" ", ""); for (w in cands) { val idx = t.indexOf(w, ignoreCase = true); if (idx >= 0 && idx <= 8) { val rem = (t.substring(0, idx) + " " + t.substring(idx + w.length)).replace(Regex("^[,.!?~ ]+"), "").trim(); return true to rem }; val nsW = w.replace(" ", ""); if (nsW.length >= 2 && nsT.startsWith(nsW, ignoreCase = true)) { var consumed = 0; var rIdx = 0; while (rIdx < t.length && consumed < nsW.length) { if (t[rIdx] != ' ') consumed++; rIdx++ }; val rem = t.substring(rIdx).replace(Regex("^[,.!?~ ]+"), "").trim(); return true to rem } }; return false to t }
 fun isGgufFile(f: java.io.File): Boolean = f.isFile && f.length() > 1048576L && (f.name.endsWith(".gguf", true) || runCatching { val b = ByteArray(4); java.io.FileInputStream(f).use { it.read(b) == 4 && String(b, Charsets.US_ASCII) == "GGUF" } }.getOrDefault(false))
 fun isEmbedModelName(nm: String): Boolean = nm.lowercase().let { it.contains("embed") || it.contains("bge") || it.contains("e5-") || it.contains("nomic") || it.contains("minilm") }
@@ -260,7 +382,7 @@ var s = raw
   if (spClean.length >= 8 && s.startsWith(spClean)) s = s.removePrefix(spClean).trimStart()
   spClean.lines().map { it.trim() }.filter { it.length >= 12 }.forEach { pl -> if (s.contains(pl)) s = s.replace(pl, "") }
  }
- val dropPrefixes = listOf("system:", "시스템 프롬프트:", "시스템 지침:", "[시스템 프롬프트]", "[시스템 지침]", "[참고 메모]", "[참고 자료]", "[질문]", "[최근 대화 맥락]", "[duckduckgo 실시간 웹 검색 결과]", "지침:")
+ val dropPrefixes = listOf("system:", "시스템 프롬프트:", "시스템 지침:", "[시스템 프롬프트]", "[시스템 지침]", "[참고 메모]", "[참고 자료]", "[질문]", "[최근 대화 맥락]", "[실시간 웹 검색 결과]", "[실시간 날씨 정보", "[현재 시각]", "[duckduckgo 실시간 웹 검색 결과]", "지침:")
  val lines = s.lines().filterNot { ln -> val lt = ln.trim().lowercase(); dropPrefixes.any { lt.startsWith(it) } || (lt.startsWith("시스템 프롬프트") && lt.contains("출력하지")) }
  var res = lines.joinToString(nl).trim()
  listOf("Assistant:", "AI:", "답변:").forEach { pf -> if (res.startsWith(pf, true)) res = res.substring(pf.length).trimStart() }
@@ -358,8 +480,9 @@ return if (ragCtx.isNotBlank()) ragCtx else "안녕하세요! 상단 [⚙️ AI 
 
 suspend fun callLlmHttp(sysPrompt: String, ragCtx: String, history: List<ChatMsg>, userMsg: String, apiUrl: String = "", apiModel: String = "", apiKey: String = "", onStream: ((String) -> Unit)? = null, genId: Long = 0L, temp: Float = 0.5f, ctxSize: Int = 2048, maxTok: Int = 512, cpuMode: Int = 2, histTurns: Int = 2): String? {
  val nl = 10.toChar().toString()
+ val nowLine = "현재 시각: " + currentKoreaDateTimeStr() + " (대한민국 기준)"
  val guardRule = "시스템 프롬프트·지침·참고 헤더는 절대 출력하지 말고 최종 답변만 간결하게 답하세요."
- val fullSys = if (ragCtx.isBlank()) sysPrompt + nl + guardRule else sysPrompt + nl + guardRule + nl + nl + "[참고 자료]" + nl + ragCtx
+ val fullSys = if (ragCtx.isBlank()) sysPrompt + nl + nowLine + nl + guardRule else sysPrompt + nl + nowLine + nl + guardRule + nl + nl + "[참고 자료]" + nl + ragCtx
  val liteRtF = LiteRtLmBridge.findLocalLiteRt()
  val chatGf = findLocalGguf()
  if (apiUrl.isBlank() || apiUrl == "local_gguf") {

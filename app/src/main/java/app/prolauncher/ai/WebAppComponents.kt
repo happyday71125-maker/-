@@ -114,6 +114,7 @@ fun WebAppAiPane(
  aiPromptIn: String, onPrompt: (String) -> Unit,
  aiAns: String, aiBusy: Boolean, hasEndHtml: Boolean,
  hasPendingCode: Boolean, canUndoCode: Boolean, patchFailed: Boolean = false,
+ voiceCodingOn: Boolean = false, onToggleVoice: () -> Unit = {}, onOpenVoiceCfg: () -> Unit = {},
  onLaunch: (String, String) -> Unit, onStop: () -> Unit, onRetryFullModify: () -> Unit = {},
  onApplyRun: () -> Unit, onDiscardPending: () -> Unit, onUndoCode: () -> Unit, onEmptyWarn: (String) -> Unit
 ) {
@@ -123,6 +124,8 @@ fun WebAppAiPane(
    ChipBtn("⚡부분패치(고속)", reqMode == "PATCH", CG) { onSetReqMode("PATCH"); runCatching { focusReq.requestFocus() } }
    ChipBtn("🔧전체코드 수정", reqMode == "MODIFY", CA) { onSetReqMode("MODIFY"); runCatching { focusReq.requestFocus() } }
    ChipBtn("✨새 웹앱 제작", reqMode == "NEW", CW) { onSetReqMode("NEW"); runCatching { focusReq.requestFocus() } }
+   ChipBtn(if (voiceCodingOn) "🔴보이스중지" else "🎙️보이스코딩", voiceCodingOn, if (voiceCodingOn) Color(0xFFEF4444) else CG) { onToggleVoice() }
+   ChipBtn("🗣️${vSendWord}", false, CA) { onOpenVoiceCfg() }
    ChipBtn("🪙${maxTok}·🧠${webCtx}", tokenOpen, CA) { onToggleTok() }
    if (aiAns.contains("<") && !aiBusy && !hasEndHtml) ChipBtn("➕끊긴코드 이어쓰기", false, CW) { onLaunch("CONTINUE", "") }
    if (canUndoCode && !aiBusy) ChipBtn("↩️이전코드 복원", false, CA) { onUndoCode() }
@@ -158,6 +161,7 @@ fun WebAppAiPane(
    }
   }
   Row(Modifier.fillMaxWidth(), verticalAlignment = CV, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+   ChipBtn(if (voiceCodingOn) "🔴" else "🎙️", voiceCodingOn, if (voiceCodingOn) Color(0xFFEF4444) else CG) { onToggleVoice() }
    OutlinedTextField(
     value = aiPromptIn,
     onValueChange = onPrompt,

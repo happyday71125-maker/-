@@ -36,16 +36,48 @@ var sttEngine: SpeechRecognizer? = null; var sttEpoch = 0; var oneShotStt: Speec
 var isAiBusy by mutableStateOf(false); var streamActive by mutableStateOf(false); var lastSttBeatMs = 0L; var ttsSpkIdx = 0; var ttsFirstChunk = true
 var lastEcho by mutableStateOf(""); var pauseUntil by mutableStateOf(0L); var vBuf by mutableStateOf(""); var vSeq = 0; var vSpkNow = false; var vWaitSec by mutableStateOf(3)
 var vSendWord by mutableStateOf("전송"); var vTriggerMode by mutableStateOf(false)
+var vMuteBeep by mutableStateOf(true); var vCodeTts by mutableStateOf(true)
+val dictUndoStack = mutableListOf<String>(); val vBufUndoStack = mutableListOf<String>()
+private var beepMuteSeq = 0; private var beepMutedNow = false
+fun restoreSttBeepNow(ctx: Context?) {
+ if (!beepMutedNow || ctx == null) return
+ beepMutedNow = false
+ runCatching {
+  val am = ctx.applicationContext.getSystemService(Context.AUDIO_SERVICE) as? android.media.AudioManager ?: return
+  am.adjustStreamVolume(android.media.AudioManager.STREAM_NOTIFICATION, android.media.AudioManager.ADJUST_UNMUTE, 0)
+ }
+}
+fun muteSttBeepBriefly(ctx: Context) {
+ if (!vMuteBeep) return
+ runCatching {
+  val am = ctx.applicationContext.getSystemService(Context.AUDIO_SERVICE) as? android.media.AudioManager ?: return
+  if (am.ringerMode != android.media.AudioManager.RINGER_MODE_NORMAL) return
+  val tk = ++beepMuteSeq
+  if (!beepMutedNow) {
+   am.adjustStreamVolume(android.media.AudioManager.STREAM_NOTIFICATION, android.media.AudioManager.ADJUST_MUTE, 0)
+   beepMutedNow = true
+  }
+  uiP(380L) { if (tk == beepMuteSeq) restoreSttBeepNow(ctx) }
+ }
+}
+fun isPartialUndoPhrase(raw: String): Boolean {
+ val ns = raw.trim().replace(Regex("[.?!,~ ]+"), "")
+ return ns in listOf("방금지워", "방금문장지워", "마지막지워", "방금취소", "취소해", "취소", "지워줘", "방금거지워", "이전취소")
+}
 fun loadVoiceWaitSec(ctx: Context): Int {
  val sp = ctx.getSharedPreferences("pl_ai_v2_prefs", 0)
  val s = sp.getInt("voice_wait_sec_v1", 3).coerceIn(1, 30); vWaitSec = s
  vSendWord = sp.getString("voice_send_word_v1", "전송")?.trim()?.ifEmpty { "전송" } ?: "전송"
  vTriggerMode = sp.getBoolean("voice_trigger_mode_v1", false)
+ vMuteBeep = sp.getBoolean("voice_mute_beep_v1", true)
+ vCodeTts = sp.getBoolean("voice_code_tts_v1", true)
  return s
 }
 fun setVoiceWaitSec(ctx: Context, sec: Int): Int { val s = sec.coerceIn(1, 30); vWaitSec = s; ctx.getSharedPreferences("pl_ai_v2_prefs", 0).edit().putInt("voice_wait_sec_v1", s).apply(); return s }
 fun setVoiceSendWord(ctx: Context, w: String): String { val c = w.trim().ifEmpty { "전송" }.take(24); vSendWord = c; ctx.getSharedPreferences("pl_ai_v2_prefs", 0).edit().putString("voice_send_word_v1", c).apply(); return c }
 fun setVoiceTriggerMode(ctx: Context, on: Boolean) { vTriggerMode = on; ctx.getSharedPreferences("pl_ai_v2_prefs", 0).edit().putBoolean("voice_trigger_mode_v1", on).apply() }
+fun setVoiceMuteBeep(ctx: Context, on: Boolean) { vMuteBeep = on; if (!on) restoreSttBeepNow(ctx); ctx.getSharedPreferences("pl_ai_v2_prefs", 0).edit().putBoolean("voice_mute_beep_v1", on).apply() }
+fun setVoiceCodeTts(ctx: Context, on: Boolean) { vCodeTts = on; ctx.getSharedPreferences("pl_ai_v2_prefs", 0).edit().putBoolean("voice_code_tts_v1", on).apply() }
 fun matchVoiceSendWord(raw: String, spec: String = vSendWord): Pair<Boolean, String> {
  val t = raw.trim().replace(Regex("[.?!,~ ]+$"), "").trim()
  if (t.isEmpty()) return false to raw
@@ -73,6 +105,7 @@ fun stopOneShotDictation() = uiP(0L) {
     val old = oneShotStt
     oneShotStt = null
     runCatching { old?.cancel(); old?.destroy() }
+    restoreSttBeepNow(appCtxRef)
 }
 fun syncDictationBuffer(ctx: Context, manualText: String) = uiP(0L) {
     val normalized = manualText.trimEnd()
@@ -209,9 +242,14 @@ fun listenDictStep(
                     val stopSuf = listOf("녹음 중지", "녹음중지", "받아쓰기 종료", "입력 종료").firstOrNull { raw.endsWith(it) }
                     val nlSuf = listOf("줄바꿈", "다음 줄", "엔터").firstOrNull { raw.endsWith(it) }
                     if (raw in listOf("전체 지우기", "전체지우기", "다 지워", "모두 지워")) {
+                        if (dictAccumText.isNotEmpty()) dictUndoStack.add(dictAccumText)
                         dictAccumText = ""
                         emitPart("")
                         onStatus("🗑️ 전체 지움 완료! 새로 말씀하세요...")
+                    } else if (isPartialUndoPhrase(raw)) {
+                        dictAccumText = if (dictUndoStack.isNotEmpty()) dictUndoStack.removeAt(dictUndoStack.lastIndex) else dictAccumText.trimEnd().substringBeforeLast(" ", "")
+                        emitPart(dictAccumText)
+                        onStatus("↩️ 방금 말한 구절 취소됨! 계속 말씀하세요...")
                     } else if (saveSuf != null) {
                         val rem = raw.removeSuffix(saveSuf).trim()
                         if (rem.isNotEmpty()) dictAccumText = if (dictAccumText.isBlank()) rem else "$dictAccumText $rem"
@@ -249,7 +287,7 @@ fun listenDictStep(
                         emitPart(dictAccumText)
                         onStatus("↵ 줄바꿈 적용됨! 계속 말씀하세요...")
                     } else {
-                        dictAccumText = if (dictAccumText.isBlank()) raw else if (dictAccumText.endsWith(10.toChar())) dictAccumText + raw else "$dictAccumText $raw"
+                       if (dictUndoStack.size > 20) dictUndoStack.removeAt(0); dictUndoStack.add(dictAccumText);  dictAccumText = if (dictAccumText.isBlank()) raw else if (dictAccumText.endsWith(10.toChar())) dictAccumText + raw else "$dictAccumText $raw"
                         emitPart(dictAccumText)
                         onStatus("✅ 이어쓰기: $raw")
                     }
@@ -257,6 +295,7 @@ fun listenDictStep(
                 uiP(35L) { if (oneShotActive && ep == dictEpoch) listenDictStep(ep, ctx, onPart, onDone, onStatus, onFallback, onCmd, onPhrase, true) }
             }
         })
+        muteSttBeepBriefly(ctx)
         sr.startListening(
             Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
                 .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
@@ -295,6 +334,7 @@ fun startOneShotDictation(
     srFailStreak = 0
     val ep = ++dictEpoch
     val trimmed = initText.trimEnd()
+    dictUndoStack.clear()
     dictAccumText = trimmed
     dictLastEmitted = initText
     dictHadPartial = false
@@ -782,9 +822,9 @@ fun speakBriefingWithStream(ctx: Context, text: String, forceAlarmStream: Boolea
     }
 }
 fun stopOneShotTts() { SupertonicTtsEngine.stop(); uiP(0L) { ttsPending.clear(); ttsActiveCount = 0; runCatching { ttsEngine?.stop() } } }
-fun flushV(ctx: Context) { val msg = vBuf.trim(); if (msg.isEmpty()) return; if (isAiBusy || streamActive || isTtsBusyNow()) { schedV(ctx, 900L); return }; vBuf = ""; vSpkNow = false; vSeq++; lastSttBeatMs = System.currentTimeMillis(); uiP(0L) { sttEpoch += 1; val old = sttEngine; sttEngine = null; runCatching { old?.cancel(); old?.destroy() } }; isAiBusy = true; vSt = "🧠 " + msg.take(12); vCb(msg) }
+fun flushV(ctx: Context) { val msg = vBuf.trim(); if (msg.isEmpty()) return; if (isAiBusy || streamActive || isTtsBusyNow()) { schedV(ctx, 900L); return }; vBuf = ""; vBufUndoStack.clear(); vSpkNow = false; vSeq++; lastSttBeatMs = System.currentTimeMillis(); uiP(0L) { sttEpoch += 1; val old = sttEngine; sttEngine = null; runCatching { old?.cancel(); old?.destroy() } }; isAiBusy = true; vSt = "🧠 " + msg.take(12); vCb(msg) }
 fun schedV(ctx: Context, ex: Long = 0L) { val tk = ++vSeq; val d = (vWaitSec * 1000L + ex).coerceAtLeast(1100L); uiP(d) { if (tk == vSeq && vOn) { if (isAiBusy || streamActive || isTtsBusyNow()) schedV(ctx, 900L) else if (vSpkNow) schedV(ctx, 1100L) else if (vBuf.isNotBlank()) flushV(ctx) } } }
-fun sttGo(ctx: Context, recreate: Boolean = false): Unit = uiP(0L) { if (!vOn || isAiBusy || streamActive || isTtsBusyNow()) return@uiP; if (JarvisRuntime.on) JarvisRuntime.stop(ctx); stopOneShotDictation(); if (System.currentTimeMillis() < pauseUntil) { uiP(500L) { sttGo(ctx, false) }; return@uiP }; runCatching { lastSttBeatMs = System.currentTimeMillis(); val ep = ++sttEpoch; if (recreate && sttEngine != null) { val old = sttEngine; sttEngine = null; runCatching { old?.cancel(); old?.destroy() } }; val appC = appCtxRef ?: ctx.applicationContext; val tCtx: Context = if (appInFg && mainActRef != null) mainActRef!! else appC; if (sttEngine == null) sttEngine = runCatching { SpeechRecognizer.createSpeechRecognizer(tCtx) }.getOrElse { SpeechRecognizer.createSpeechRecognizer(appC) }; sttEngine?.setRecognitionListener(object : RecognitionListener { override fun onReadyForSpeech(p: Bundle?) { if (ep != sttEpoch) return; lastSttBeatMs = System.currentTimeMillis(); if (!isAiBusy && !streamActive) vSt = if (wakeOnly && System.currentTimeMillis() >= wakeFollowUpUntil) "👂" else if (vBuf.isBlank()) "듣는중" else "이어듣기" }; override fun onBeginningOfSpeech() { if (ep != sttEpoch) return; lastSttBeatMs = System.currentTimeMillis(); vSpkNow = true; vSeq++ }; override fun onRmsChanged(v: Float) {}; override fun onBufferReceived(b: ByteArray?) {}; override fun onEndOfSpeech() { if (ep != sttEpoch) return; lastSttBeatMs = System.currentTimeMillis(); vSpkNow = false }; override fun onPartialResults(b: Bundle?) { if (ep != sttEpoch) return; val pt = b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.trim() ?: ""; if (pt.isNotEmpty() && !isAiBusy && !streamActive) { lastSttBeatMs = System.currentTimeMillis(); vSpkNow = true; vSeq++; sharedAiChatIn = if (vBuf.isBlank()) pt else vBuf + " " + pt; vSt = pt.take(8); if (vTriggerMode && matchVoiceSendWord(pt, vSendWord).first) { runCatching { sttEngine?.stopListening() } } } }; override fun onEvent(t: Int, p: Bundle?) {}; override fun onError(e: Int) { if (ep != sttEpoch) return; val had = vSpkNow; vSpkNow = false; lastSttBeatMs = System.currentTimeMillis(); val isSoft = (e == SpeechRecognizer.ERROR_NO_MATCH || e == SpeechRecognizer.ERROR_SPEECH_TIMEOUT); if (!isSoft) { val old = sttEngine; sttEngine = null; runCatching { old?.cancel(); old?.destroy() } }; if (vOn && !isAiBusy && !streamActive && !isTtsBusyNow()) { if (vBuf.isNotBlank() && !vTriggerMode) schedV(ctx, if (had) -600L else 0L); val w = if (isSoft) (if (!appInFg) 150L else 40L) else (if (!appInFg) 800L else if (e == SpeechRecognizer.ERROR_RECOGNIZER_BUSY) 750L else 380L); uiP(w) { sttGo(ctx, !isSoft) } } }; override fun onResults(b: Bundle?) { if (ep != sttEpoch) return; vSpkNow = false; lastSttBeatMs = System.currentTimeMillis(); if (!vOn || isAiBusy || streamActive || isTtsBusyNow()) return; val raw = b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.trim() ?: ""; if (raw.isEmpty()) { if (vOn) uiP(300L) { sttGo(ctx, true) }; return }; var q = raw.replace(Regex("^[.,!? ]+"), "").trim(); if (lastEcho.isNotEmpty() && (q == lastEcho || (q.length >= 4 && lastEcho.contains(q)))) { uiP(400L) { sttGo(ctx, true) }; return }; if (wakeOnly && vBuf.isBlank() && System.currentTimeMillis() >= wakeFollowUpUntil) { val (wk, rem) = matchWakePhrase(q, wakeWord); if (!wk) { uiP(260L) { if (vOn) sttGo(ctx, true) }; return }; wakeFollowUpUntil = System.currentTimeMillis() + 18000L; q = rem; if (q.isEmpty()) { vSt = "🗣️말씀하세요"; speakOneShot(ctx, "네, 듣고 있습니다."); uiP(1200L) { if (vOn) sttGo(ctx, true) }; return } }; if (vBuf.isBlank() && q in listOf("잠깐", "잠시만", "기다려", "대기", "스톱")) { pauseUntil = System.currentTimeMillis() + 5000L; vSt = "대기"; uiP(1500L) { if (vOn) sttGo(ctx, true) }; return }; val cleanQ = q.replace(Regex("[음어아그쉿 ]+"), ""); if (cleanQ.length <= 1 && vBuf.isBlank()) { uiP(380L) { if (vOn) sttGo(ctx, true) }; return }; val (hitTrig, trigRem) = matchVoiceSendWord(q, vSendWord); if (hitTrig) { if (trigRem.isNotEmpty()) { vBuf = if (vBuf.isBlank()) trigRem else vBuf + " " + trigRem; sharedAiChatIn = vBuf }; if (vBuf.isNotBlank()) { flushV(ctx); return }; vSt = "🗣️${vSendWord} 대기"; uiP(80L) { if (vOn && !isAiBusy && !streamActive) sttGo(ctx, false) }; return }; if (cleanQ.isNotEmpty()) { vBuf = if (vBuf.isBlank()) q else vBuf + " " + q; sharedAiChatIn = vBuf }; if (vTriggerMode) { vSt = "🗣️${vSendWord} 대기" } else { val inc = listOf("는데", "거든", "니까", "해서", "하고", "그리고", "그래서", "근데").any { q.endsWith(it) }; vSt = "이어듣기"; schedV(ctx, if (inc) 1400L else 0L) }; uiP(40L) { if (vOn && !isAiBusy && !streamActive) sttGo(ctx, false) } } }); sttEngine?.startListening(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM).putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ko-KR").putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, tCtx.packageName).putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3).putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true).putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, if (vTriggerMode) 60000L else 5000L).putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, if (vTriggerMode) 30000L else (vWaitSec.coerceIn(1, 30) * 1000L).coerceAtLeast(1500L)).putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, if (vTriggerMode) 30000L else (vWaitSec.coerceIn(1, 30) * 800L).coerceAtLeast(1200L))) } }
+fun sttGo(ctx: Context, recreate: Boolean = false): Unit = uiP(0L) { if (!vOn || isAiBusy || streamActive || isTtsBusyNow()) return@uiP; if (JarvisRuntime.on) JarvisRuntime.stop(ctx); stopOneShotDictation(); if (System.currentTimeMillis() < pauseUntil) { uiP(500L) { sttGo(ctx, false) }; return@uiP }; runCatching { lastSttBeatMs = System.currentTimeMillis(); val ep = ++sttEpoch; if (recreate && sttEngine != null) { val old = sttEngine; sttEngine = null; runCatching { old?.cancel(); old?.destroy() } }; val appC = appCtxRef ?: ctx.applicationContext; val tCtx: Context = if (appInFg && mainActRef != null) mainActRef!! else appC; if (sttEngine == null) sttEngine = runCatching { SpeechRecognizer.createSpeechRecognizer(tCtx) }.getOrElse { SpeechRecognizer.createSpeechRecognizer(appC) }; sttEngine?.setRecognitionListener(object : RecognitionListener { override fun onReadyForSpeech(p: Bundle?) { if (ep != sttEpoch) return; lastSttBeatMs = System.currentTimeMillis(); if (!isAiBusy && !streamActive) vSt = if (wakeOnly && System.currentTimeMillis() >= wakeFollowUpUntil) "👂" else if (vBuf.isBlank()) "듣는중" else "이어듣기" }; override fun onBeginningOfSpeech() { if (ep != sttEpoch) return; lastSttBeatMs = System.currentTimeMillis(); vSpkNow = true; vSeq++ }; override fun onRmsChanged(v: Float) {}; override fun onBufferReceived(b: ByteArray?) {}; override fun onEndOfSpeech() { if (ep != sttEpoch) return; lastSttBeatMs = System.currentTimeMillis(); vSpkNow = false }; override fun onPartialResults(b: Bundle?) { if (ep != sttEpoch) return; val pt = b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.trim() ?: ""; if (pt.isNotEmpty() && !isAiBusy && !streamActive) { lastSttBeatMs = System.currentTimeMillis(); vSpkNow = true; vSeq++; sharedAiChatIn = if (vBuf.isBlank()) pt else vBuf + " " + pt; vSt = pt.take(8); if (vTriggerMode && matchVoiceSendWord(pt, vSendWord).first) { runCatching { sttEngine?.stopListening() } } } }; override fun onEvent(t: Int, p: Bundle?) {}; override fun onError(e: Int) { if (ep != sttEpoch) return; val had = vSpkNow; vSpkNow = false; lastSttBeatMs = System.currentTimeMillis(); val isSoft = (e == SpeechRecognizer.ERROR_NO_MATCH || e == SpeechRecognizer.ERROR_SPEECH_TIMEOUT); if (!isSoft) { val old = sttEngine; sttEngine = null; runCatching { old?.cancel(); old?.destroy() } }; if (vOn && !isAiBusy && !streamActive && !isTtsBusyNow()) { if (vBuf.isNotBlank() && !vTriggerMode) schedV(ctx, if (had) -600L else 0L); val w = if (isSoft) (if (!appInFg) 150L else 40L) else (if (!appInFg) 800L else if (e == SpeechRecognizer.ERROR_RECOGNIZER_BUSY) 750L else 380L); uiP(w) { sttGo(ctx, !isSoft) } } }; override fun onResults(b: Bundle?) { if (ep != sttEpoch) return; vSpkNow = false; lastSttBeatMs = System.currentTimeMillis(); if (!vOn || isAiBusy || streamActive || isTtsBusyNow()) return; val raw = b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.trim() ?: ""; if (raw.isEmpty()) { if (vOn) uiP(300L) { sttGo(ctx, true) }; return }; var q = raw.replace(Regex("^[.,!? ]+"), "").trim(); if (lastEcho.isNotEmpty() && (q == lastEcho || (q.length >= 4 && lastEcho.contains(q)))) { uiP(400L) { sttGo(ctx, true) }; return }; if (wakeOnly && vBuf.isBlank() && System.currentTimeMillis() >= wakeFollowUpUntil) { val (wk, rem) = matchWakePhrase(q, wakeWord); if (!wk) { uiP(260L) { if (vOn) sttGo(ctx, true) }; return }; wakeFollowUpUntil = System.currentTimeMillis() + 18000L; q = rem; if (q.isEmpty()) { vSt = "🗣️말씀하세요"; speakOneShot(ctx, "네, 듣고 있습니다."); uiP(1200L) { if (vOn) sttGo(ctx, true) }; return } }; if (vBuf.isBlank() && q in listOf("잠깐", "잠시만", "기다려", "대기", "스톱")) { pauseUntil = System.currentTimeMillis() + 5000L; vSt = "대기"; uiP(1500L) { if (vOn) sttGo(ctx, true) }; return }; val cleanQ = q.replace(Regex("[음어아그쉿 ]+"), ""); if (cleanQ.length <= 1 && vBuf.isBlank()) { uiP(380L) { if (vOn) sttGo(ctx, true) }; return }; val (hitTrig, trigRem) = matchVoiceSendWord(q, vSendWord); if (hitTrig) { if (trigRem.isNotEmpty()) { vBuf = if (vBuf.isBlank()) trigRem else vBuf + " " + trigRem; sharedAiChatIn = vBuf }; if (vBuf.isNotBlank()) { flushV(ctx); return }; vSt = "🗣️${vSendWord} 대기"; uiP(80L) { if (vOn && !isAiBusy && !streamActive) sttGo(ctx, false) }; return }; if (q in listOf("전체 지우기", "전체지우기", "다 지워", "모두 지워")) { if (vBuf.isNotEmpty()) vBufUndoStack.add(vBuf); vBuf = ""; sharedAiChatIn = ""; vSt = "🗑️ 지움"; uiP(40L) { if (vOn && !isAiBusy && !streamActive) sttGo(ctx, false) }; return }; if (isPartialUndoPhrase(q) && vBuf.isNotBlank()) { vBuf = if (vBufUndoStack.isNotEmpty()) vBufUndoStack.removeAt(vBufUndoStack.lastIndex) else vBuf.trimEnd().substringBeforeLast(" ", ""); sharedAiChatIn = vBuf; vSt = "↩️ 취소됨"; uiP(40L) { if (vOn && !isAiBusy && !streamActive) sttGo(ctx, false) }; return }; if (cleanQ.isNotEmpty()) { if (vBufUndoStack.size > 20) vBufUndoStack.removeAt(0); vBufUndoStack.add(vBuf); vBuf = if (vBuf.isBlank()) q else vBuf + " " + q; sharedAiChatIn = vBuf }; if (vTriggerMode) { vSt = "🗣️${vSendWord} 대기" } else { val inc = listOf("는데", "거든", "니까", "해서", "하고", "그리고", "그래서", "근데").any { q.endsWith(it) }; vSt = "이어듣기"; schedV(ctx, if (inc) 1400L else 0L) }; uiP(40L) { if (vOn && !isAiBusy && !streamActive) sttGo(ctx, false) } } }); muteSttBeepBriefly(ctx); sttEngine?.startListening(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM).putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ko-KR").putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, tCtx.packageName).putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3).putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true).putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, if (vTriggerMode) 60000L else 5000L).putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, if (vTriggerMode) 30000L else (vWaitSec.coerceIn(1, 30) * 1000L).coerceAtLeast(1500L)).putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, if (vTriggerMode) 30000L else (vWaitSec.coerceIn(1, 30) * 800L).coerceAtLeast(1200L))) } }
 fun pushTtsChunk(ctx: Context, piece: String) { val cl = stripMarkdownAndEmojiForTts(piece).trim() ;if (cl.isEmpty()) return; lastEcho = cl.take(28).trim(); ttsLastEnqueueMs = System.currentTimeMillis(); ttsLastActiveMs = System.currentTimeMillis(); uiP(0L) { runCatching { sttEngine?.cancel() }; isAiBusy = true; vSt = "답변중"; val fl = ttsFirstChunk; ttsFirstChunk = false; ensureTtsAndSpeak(ctx, cl, fl) } }
 fun feedStreamTts(ctx: Context, cur: String, done: Boolean) {
     if ((!vOn && !JarvisRuntime.on && !ttsOn) || !ttsOn) {
@@ -833,7 +873,7 @@ fun feedStreamTts(ctx: Context, cur: String, done: Boolean) {
         } else break
     }
 }
-fun vStop(ctx: Context) { vOn = false; blkOn = false; isAiBusy = false; streamActive = false; ttsPending.clear(); ttsActiveCount = 0; vBuf = ""; vSpkNow = false; vSeq++; sttEpoch += 1; vSt = "중지"; if (ProLlamaJni.ready) runCatching { ProLlamaJni.abortGeneration() }; uiP(0L) { val old = sttEngine; sttEngine = null; runCatching { old?.cancel(); old?.destroy(); ttsEngine?.stop() } }; keepAw(ctx, false) }
+fun vStop(ctx: Context) { vOn = false; blkOn = false; isAiBusy = false; streamActive = false; ttsPending.clear(); ttsActiveCount = 0; vBuf = ""; vBufUndoStack.clear(); vSpkNow = false; vSeq++; restoreSttBeepNow(ctx); sttEpoch += 1; vSt = "중지"; if (ProLlamaJni.ready) runCatching { ProLlamaJni.abortGeneration() }; uiP(0L) { val old = sttEngine; sttEngine = null; runCatching { old?.cancel(); old?.destroy(); ttsEngine?.stop() } }; keepAw(ctx, false) }
 var sharedAiChatIn by mutableStateOf("")
 fun copyMemoToAi(txt: String) {
 val nl = 10.toChar().toString()

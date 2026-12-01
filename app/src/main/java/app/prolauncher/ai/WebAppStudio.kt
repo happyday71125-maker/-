@@ -47,13 +47,16 @@ fun WebAppStudioView(onClose: () -> Unit, onSaveToMemo: (String) -> Unit) {
  var pendingAiHtml by remember { mutableStateOf<String?>(null) }
  var prevCodeBackup by remember { mutableStateOf<String?>(null) }
  var lastGenMode by remember { mutableStateOf("MODIFY") }; var lastUserReq by remember { mutableStateOf("") }; var patchFailed by remember { mutableStateOf(false) }
+ var lastJsErr by remember { mutableStateOf("") }
+ var voiceCodingOn by remember { mutableStateOf(false) }; var voiceDlgOpen by remember { mutableStateOf(false) }; var voiceWordDraft by remember { mutableStateOf(vSendWord) }
+ SideEffect { loadVoiceWaitSec(ctx) }
  var statusMsg by remember { mutableStateOf("🌐 상단 드롭다운 웹앱 스튜디오 · 실행 & 소형 AI 개발") }
 
  fun setModeP(m: Int) { viewMode = m.coerceIn(0, 2); sp.edit().putInt("webapp_view_mode_v1", viewMode).apply() }
  fun setTokP(tk: Int) { val c = tk.coerceIn(512, 16384); maxTok = c; sp.edit().putInt("webapp_ai_max_tokens_v1", c).apply(); statusMsg = "🪙 최대 출력 토큰: ${c} 설정됨" }
  fun setCtxP(cv: Int) { val c = cv.coerceIn(1024, 32768); webCtx = c; sp.edit().putInt("webapp_ai_ctx_size_v1", c).apply(); if (syncGlobalCtx) { val u = loadAiCfg(ctx).copy(ctxSize = c); saveAiCfg(ctx, u) }; statusMsg = "🧠 웹앱 컨텍스트 윈도우: ${c} 토큰 설정됨" }
  fun toggleSyncGlobal(on: Boolean) { syncGlobalCtx = on; sp.edit().putBoolean("webapp_sync_global_ctx_v1", on).apply(); if (on) { val g = loadAiCfg(ctx).ctxSize.coerceIn(1024, 32768); webCtx = g; statusMsg = "🔗 전역 AI 컨텍스트(${g})와 동기화됨" } else statusMsg = "✋ 웹앱 스튜디오 독립 수동 컨텍스트 모드" }
- fun setCode(s: String) { codeTfv = TextFieldValue(s, TextRange(s.length)); sp.edit().putString("webapp_active_code_v1", s).apply() }
+ fun setCode(s: String) { lastJsErr = ""; codeTfv = TextFieldValue(s, TextRange(s.length)); sp.edit().putString("webapp_active_code_v1", s).apply() }
  fun saveApp() {
   val t = titleTfv.text.trim().ifEmpty { Regex("<title>(.*?)</title>", RegexOption.IGNORE_CASE).find(codeTfv.text)?.groupValues?.getOrNull(1)?.trim()?.take(26)?.ifEmpty { "내 웹앱" } ?: "내 웹앱" }
   if (titleTfv.text.isBlank()) titleTfv = TextFieldValue(t, TextRange(t.length))
@@ -90,6 +93,9 @@ fun WebAppStudioView(onClose: () -> Unit, onSaveToMemo: (String) -> Unit) {
  val htmlExport = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/html")) { u -> if (u != null) runCatching { ctx.contentResolver.openOutputStream(u)?.use { it.write(codeTfv.text.toByteArray()) }; saveApp(); statusMsg = "⬇️ .html 저장 완료!" } }
  val htmlImport = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { u -> if (u != null) runCatching { val tx = ctx.contentResolver.openInputStream(u)?.bufferedReader()?.use { it.readText() } ?: ""; val g = Regex("<title>(.*?)</title>", RegexOption.IGNORE_CASE).find(tx)?.groupValues?.getOrNull(1)?.trim()?.take(26)?.ifEmpty { "불러온 웹앱" } ?: "불러온 웹앱"; curAppId = System.currentTimeMillis(); titleTfv = TextFieldValue(g, TextRange(g.length)); setCode(tx); saveApp(); setModeP(1) } }
  fun stopAi() { activeGenId++; if (ProLlamaJni.ready) runCatching { ProLlamaJni.abortGeneration() }; LiteRtLmBridge.abortCurrent(); aiJob?.cancel(); aiBusy = false; aiAns = aiAns.removeSuffix(" ▍") }
+ fun stopVoiceCoding() { voiceCodingOn = false; stopOneShotDictation() }
+ lateinit var startVoiceCoding: () -> Unit
+ val voiceMicPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> if (ok) startVoiceCoding() else statusMsg = "⚠️ 보이스 코딩을 위해 마이크 권한이 필요합니다." }
  fun launchAi(mode: String, req: String) {
   if (mode != "CONTINUE" && req.isBlank()) {
    statusMsg = "⚠️ 수정하거나 만들 내용을 입력창에 먼저 적어주세요!"
@@ -141,6 +147,59 @@ fun WebAppStudioView(onClose: () -> Unit, onSaveToMemo: (String) -> Unit) {
    }
   }
  }
+ startVoiceCoding = {
+  if (ctx.checkSelfPermission("android.permission.RECORD_AUDIO") != 0) {
+  voiceMicPerm.launch("android.permission.RECORD_AUDIO")
+ } else {
+if (aiMode == 0) aiMode = 1
+floatMin = false; voiceCodingOn = true
+statusMsg = "🎙️ 보이스코딩 듣는 중 · '${vSendWord}' 말하면 즉시 코딩 전송!"
+startOneShotDictation(
+ctx = ctx,
+initText = aiPromptIn,
+onPart = { pt -> aiPromptIn = pt },
+onDone = { fn -> aiPromptIn = fn },
+onStatus = { st -> if (voiceCodingOn) statusMsg = "🎙️ $st" },
+onFallback = { voiceCodingOn = false; statusMsg = "⚠️ 기기 음성인식 서비스를 사용할 수 없습니다." },
+onCmd = { cmd, tx ->
+val clean = tx.trim()
+if (cmd == "SEND_AI") {
+aiPromptIn = ""
+val ns = clean.replace(" ", "")
+when {
+(ns.contains("적용") || ns.contains("반영") || ns == "실행") && pendingAiHtml != null -> {
+applyPendingAiCode()
+if (voiceCodingOn) uiP(400L) { if (voiceCodingOn && !aiBusy) startVoiceCoding() }
+}
+(ns.contains("오류고쳐") || ns.contains("에러수정") || ns.contains("버그수정")) && lastJsErr.isNotBlank() -> {
+launchAi("PATCH", "다음 JavaScript 실행 오류를 수정하세요: $lastJsErr")
+}
+(ns.contains("되돌려") || ns.contains("이전코드")) && prevCodeBackup != null -> {
+undoAiCode()
+if (voiceCodingOn) uiP(400L) { if (voiceCodingOn && !aiBusy) startVoiceCoding() }
+}
+clean.isNotEmpty() -> {
+launchAi(aiReqMode, clean)
+}
+else -> {
+if (voiceCodingOn) uiP(300L) { if (voiceCodingOn && !aiBusy) startVoiceCoding() }
+}
+}
+} else if (cmd == "STOP") {
+voiceCodingOn = false; statusMsg = "⏹️ 보이스 코딩 중지됨"
+}
+}
+)
+}
+}
+fun toggleVoiceCoding() { if (voiceCodingOn) { stopVoiceCoding(); statusMsg = "⏹️ 보이스 코딩 중지됨" } else startVoiceCoding() }
+LaunchedEffect(aiBusy, voiceCodingOn) {
+if (!aiBusy && voiceCodingOn && !oneShotActive) {
+delay(500L)
+if (!aiBusy && voiceCodingOn && !oneShotActive) startVoiceCoding()
+}
+}
+DisposableEffect(Unit) { onDispose { if (voiceCodingOn) stopOneShotDictation() } }
  val hasEndHtml = remember(aiAns) { extractCleanHtmlFromAi(aiAns).isNotBlank() && aiAns.lowercase().contains("/html>") }
  val aiBody: @Composable () -> Unit = {
   WebAppAiPane(
@@ -149,6 +208,7 @@ fun WebAppStudioView(onClose: () -> Unit, onSaveToMemo: (String) -> Unit) {
    aiPromptIn = aiPromptIn, onPrompt = { aiPromptIn = it },
    aiAns = aiAns, aiBusy = aiBusy, hasEndHtml = hasEndHtml,
    hasPendingCode = pendingAiHtml != null, canUndoCode = prevCodeBackup != null, patchFailed = patchFailed && lastUserReq.isNotBlank(),
+   voiceCodingOn = voiceCodingOn, onToggleVoice = ::toggleVoiceCoding, onOpenVoiceCfg = { voiceWordDraft = vSendWord; voiceDlgOpen = true },
    onLaunch = ::launchAi, onStop = ::stopAi,
      onRetryFullModify = { val rq = lastUserReq.trim(); if (rq.isNotEmpty()) { aiReqMode = "MODIFY"; patchFailed = false; launchAi("MODIFY", rq) } },
    onApplyRun = ::applyPendingAiCode, onDiscardPending = { pendingAiHtml = null; statusMsg = "코드 반영을 취소했습니다." },
@@ -172,7 +232,7 @@ fun WebAppStudioView(onClose: () -> Unit, onSaveToMemo: (String) -> Unit) {
     Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = CV) {
      ChipBtn("🪙${maxTok}·🧠${webCtx}", tokenOpen, CA) { tokenOpen = !tokenOpen }
      TextButton(onClick = { guideOpen = !guideOpen }, contentPadding = PaddingValues(horizontal = 5.dp)) { Text("❓", fontSize = ui.subSp, color = CA) }
-     TextButton(onClick = { stopAi(); onClose() }, contentPadding = PaddingValues(horizontal = 5.dp)) { Text("✕ 홈으로", fontSize = ui.subSp, fontWeight = FontWeight.Bold, color = CM) }
+     TextButton(onClick = { stopVoiceCoding(); stopAi(); onClose() }, contentPadding = PaddingValues(horizontal = 5.dp)) { Text("✕ 홈으로", fontSize = ui.subSp, fontWeight = FontWeight.Bold, color = CM) }
     }
    }
    if (guideOpen) Surface(color = CS, shape = RoundedCornerShape(11.dp), border = BorderStroke(1.dp, CG.copy(alpha = 0.7f)), modifier = Modifier.fillMaxWidth()) {
@@ -184,6 +244,7 @@ fun WebAppStudioView(onClose: () -> Unit, onSaveToMemo: (String) -> Unit) {
     ChipBtn("▶️ 앱사용", viewMode == 1, CG) { setModeP(1) }
     ChipBtn("💻 코드편집", viewMode == 0, CW) { setModeP(0) }
     ChipBtn("◫ 동시보기", viewMode == 2, CA) { setModeP(2) }
+    ChipBtn(if (voiceCodingOn) "🔴 보이스코딩중" else "🎙️ 보이스코딩", voiceCodingOn, if (voiceCodingOn) Color(0xFFEF4444) else CG) { toggleVoiceCoding() }
     ChipBtn("🔧 AI 수정요청", aiMode != 0 && aiReqMode == "MODIFY", CG) { aiReqMode = "MODIFY"; if (aiMode == 0) aiMode = 1; floatMin = false; statusMsg = "🔧 아래 AI 입력창에 원하는 코드 수정사항을 적어주세요." }
     ChipBtn(if (curPinned) "📌 홈고정됨" else "📌 홈고정", curPinned, if (curPinned) CG else CA) {
      saveApp()
@@ -195,7 +256,7 @@ fun WebAppStudioView(onClose: () -> Unit, onSaveToMemo: (String) -> Unit) {
     ChipBtn("📂 보관함(${projects.size})", shelfOpen, CA) { shelfOpen = !shelfOpen }
     ChipBtn("💾 저장", false, CG) { saveApp() }
     if (prevCodeBackup != null) ChipBtn("↩️ 되돌리기", false, CA) { undoAiCode() }
-    ChipBtn("🔄 새로고침", false, CW) { reloadTick++ }
+    ChipBtn("🔄 새로고침", false, CW) { lastJsErr = ""; reloadTick++ }
     ChipBtn("◫ 분할AI", aiMode == 1, CG) { aiMode = if (aiMode == 1) 0 else 1 }
     ChipBtn("🪟 플로팅AI", aiMode == 2, CA) { aiMode = if (aiMode == 2) 0 else 2; floatMin = false }
     ChipBtn("➕ 새웹앱", false, CW) { saveApp(); curAppId = System.currentTimeMillis(); titleTfv = TextFieldValue("새 웹앱", TextRange(4)); setCode(STARTER_HTML); pendingAiHtml = null; prevCodeBackup = null; aiReqMode = "NEW"; reloadTick++; setModeP(2); if (aiMode == 0) aiMode = 1; statusMsg = "✨ 새로 만들 웹앱 설명을 입력창에 적고 [제작요청 ↑]을 눌러주세요." }
@@ -220,7 +281,24 @@ fun WebAppStudioView(onClose: () -> Unit, onSaveToMemo: (String) -> Unit) {
    }
    if (shelfOpen) WebAppShelfPanel(projects, folders, curAppId, pinnedIds, ui, { nf -> if (!folders.contains(nf)) { folders = folders + nf; saveWebAppFolders(ctx, folders); curFolder = nf } }, ::openApp, { p -> val np = toggleWebAppPinnedHome(ctx, p.id, p.title, p.icon); pinnedIds = if (np) pinnedIds + p.id else pinnedIds - p.id; statusMsg = if (np) "📌 『${p.icon} ${p.title}』 홈 화면 고정 완료!" else "📌 『${p.title}』 홈 고정 해제됨" }) { did -> if (isWebAppPinnedHome(ctx, did)) toggleWebAppPinnedHome(ctx, did, ""); pinnedIds = pinnedIds - did; projects = projects.filterNot { it.id == did }.also { saveWebApps(ctx, it) }; packageChangeTick++; if (curAppId == did) projects.firstOrNull()?.let { openApp(it, true) } }
    val codeField: @Composable (Modifier) -> Unit = { m -> Surface(color = CS, shape = RoundedCornerShape(10.dp), border = BorderStroke(0.8.dp, CBDR), modifier = m) { OutlinedTextField(value = codeTfv, onValueChange = { codeTfv = it; sp.edit().putString("webapp_active_code_v1", it.text).apply() }, textStyle = TextStyle(fontSize = codeFontSp.sp, lineHeight = (codeFontSp * 1.4f).sp, fontFamily = FontFamily.Monospace, color = CW), modifier = Modifier.fillMaxSize()) } }
-   val webField: @Composable (Modifier) -> Unit = { m -> Surface(color = CS, shape = RoundedCornerShape(10.dp), border = BorderStroke(0.9.dp, CG.copy(alpha = 0.6f)), modifier = m) { LiveWebAppRunner(codeTfv.text, reloadTick, Modifier.fillMaxSize()) } }
+   val webField: @Composable (Modifier) -> Unit = { m ->
+Surface(color = CS, shape = RoundedCornerShape(10.dp), border = BorderStroke(0.9.dp, if (lastJsErr.isNotBlank()) Color(0xFFEF4444) else CG.copy(alpha = 0.6f)), modifier = m) {
+Column(Modifier.fillMaxSize()) {
+if (lastJsErr.isNotBlank()) {
+Surface(color = Color(0xFFEF4444).copy(alpha = 0.18f), modifier = Modifier.fillMaxWidth()) {
+Row(Modifier.padding(horizontal = 8.dp, vertical = 5.dp), SB, CV) {
+Text("🚨 JS오류: ${lastJsErr.take(75)}", fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = Color(0xFFFCA5A5), maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = CV) {
+ChipBtn("🩺 AI 자동수정", true, CA) { if (aiMode == 0) aiMode = 1; aiReqMode = "PATCH"; launchAi("PATCH", "다음 JavaScript 실행 오류를 정확히 수정하세요: $lastJsErr") }
+Text("✕", fontSize = 11.sp, color = CM, modifier = Modifier.clickable { lastJsErr = "" }.padding(4.dp))
+}
+}
+}
+}
+LiveWebAppRunner(codeTfv.text, reloadTick, Modifier.weight(1f).fillMaxWidth()) { err -> lastJsErr = err; statusMsg = "🚨 실행 오류 감지됨 · [🩺 AI 자동수정] 가능" }
+}
+}
+   }
    val renderWorkspace: @Composable (Modifier) -> Unit = { mod ->
     Column(mod, verticalArrangement = Arrangement.spacedBy(6.dp)) {
      if (viewMode != 1) WebHBar { listOf("HTML기본틀" to STARTER_HTML, "<button>" to "\n<button onclick=\"\">버튼</button>", "카드박스" to "\n<div class=\"card\">내용</div>", "localStorage" to "\nlocalStorage.setItem('k', JSON.stringify(v));", "<script>" to "\n<script>\n</script>").forEach { (l, sn) -> ChipBtn(l, false, CW) { setCode(if (l == "HTML기본틀") sn else codeTfv.text + sn) } } }
@@ -267,5 +345,26 @@ fun WebAppStudioView(onClose: () -> Unit, onSaveToMemo: (String) -> Unit) {
     }
    }
   }
+if (voiceDlgOpen) {
+ AlertDialog(
+onDismissRequest = { voiceDlgOpen = false },
+title = { Text("🗣️ 보이스코딩 전송 트리거 단어", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = CG) },
+  text = {
+Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+Text("음성으로 설명하다가 이 단어를 말하면 자동으로 AI에게 코딩 요청이 전송됩니다. (AI 채팅창과 연동)", fontSize = ui.subSp, color = CM)
+WebHBar {
+listOf("전송", "오버", "실행", "보내줘", "코딩해", "완료").forEach { tw ->
+ChipBtn(tw, vSendWord == tw, CA) { voiceWordDraft = setVoiceSendWord(ctx, tw); statusMsg = "🗣️ 전송 트리거 단어: '$tw' 적용됨" }
+}
+}
+OutlinedTextField(value = voiceWordDraft, onValueChange = { voiceWordDraft = it.take(24) }, label = { Text("직접 입력 (쉼표로 복수 지정 가능)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+}
+},
+confirmButton = {
+Button(onClick = { val nw = setVoiceSendWord(ctx, voiceWordDraft); voiceWordDraft = nw; statusMsg = "🗣️ 전송 트리거 단어: '$nw' 저장됨"; voiceDlgOpen = false }) { Text("적용") }
+},
+dismissButton = { TextButton(onClick = { voiceDlgOpen = false }) { Text("닫기") } }
+)
+}
  }
 }

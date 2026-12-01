@@ -55,15 +55,28 @@ fun extractCleanHtmlFromAi(raw: String): String {
 
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-fun LiveWebAppRunner(htmlCode: String, reloadTick: Int, modifier: Modifier = Modifier) {
+fun LiveWebAppRunner(htmlCode: String, reloadTick: Int, modifier: Modifier = Modifier, onJsError: (String) -> Unit = {}) {
  var lastHtml by remember { mutableStateOf("") }; var lastTick by remember { mutableStateOf(-1) }
+ val errCb by rememberUpdatedState(onJsError)
  AndroidView(
-  factory = { c -> WebView(c).apply { settings.javaScriptEnabled = true; settings.domStorageEnabled = true; settings.databaseEnabled = true; settings.allowFileAccess = false; settings.allowContentAccess = false; settings.useWideViewPort = true; settings.loadWithOverviewMode = true; webChromeClient = WebChromeClient(); webViewClient = WebViewClient() } },
+  factory = { c -> WebView(c).apply {
+   settings.javaScriptEnabled = true; settings.domStorageEnabled = true; settings.databaseEnabled = true
+   settings.allowFileAccess = false; settings.allowContentAccess = false; settings.useWideViewPort = true; settings.loadWithOverviewMode = true
+   webChromeClient = object : WebChromeClient() {
+    override fun onConsoleMessage(cm: android.webkit.ConsoleMessage): Boolean {
+     if (cm.messageLevel() == android.webkit.ConsoleMessage.MessageLevel.ERROR) {
+      val msg = cm.message().orEmpty().trim()
+      if (msg.isNotEmpty()) errCb("Line ${cm.lineNumber()}: $msg")
+     }
+     return super.onConsoleMessage(cm)
+    }
+   }
+   webViewClient = WebViewClient()
+  } },
   modifier = modifier,
   update = { wv -> if (lastHtml != htmlCode || lastTick != reloadTick) { lastHtml = htmlCode; lastTick = reloadTick; wv.loadDataWithBaseURL("https://app.prolauncher.local/", htmlCode, "text/html", "UTF-8", null) } }
  )
 }
-
 fun webAppPkgOf(id: Long): String = "webapp://$id"
 
 fun isWebAppPinnedHome(ctx: Context, id: Long): Boolean {

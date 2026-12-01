@@ -654,7 +654,9 @@ Text("음성 대화 및 웹앱 보이스코딩에서 전송하는 방식을 선�
 Row(FMW.horizontalScroll(rememberScrollState()), horizontalArrangement = HS6, verticalAlignment = CV) {
   ChipBtn("⏱️ ${vWaitSec}초 침묵 자동전송", !vTriggerMode, CG) { setVoiceTriggerMode(ctx, false); aiMsg = "⏱️ ${vWaitSec}초 침묵 자동전송 + '${vSendWord}' 즉시전송" }
   ChipBtn("🗣️ 단어('${vSendWord}')로만 전송", vTriggerMode, CA) { setVoiceTriggerMode(ctx, true); aiMsg = "🗣️ '${vSendWord}' 말할 때만 전송 (침묵해도 계속 이어듣기)" }
+  ChipBtn(if (vMuteBeep) "🔇 비프음 무음 ON" else "🔔 비프음 허용", vMuteBeep, CG) { setVoiceMuteBeep(ctx, !vMuteBeep); aiMsg = if (vMuteBeep) "🔇 마이크 재개 시 시스템 비프음 무음 처리 ON" else "🔔 시스템 비프음 기본 허용" }
 }
+Text("• 부분 삭제: \"방금 지워\" / \"취소\" · 전체 삭제: \"다 지워\"", fontSize = 10.5.sp, color = CM)
 Box(Modifier.fillMaxWidth().height(0.8.dp).background(CBDR))
 Text("🗣️ 전송 트리거 단어 (쉼표로 여러 개 지정 가능)", fontSize = ui.subSp, fontWeight = FontWeight.Bold, color = CA)
 Row(FMW.horizontalScroll(rememberScrollState()), horizontalArrangement = HS6, verticalAlignment = CV) {

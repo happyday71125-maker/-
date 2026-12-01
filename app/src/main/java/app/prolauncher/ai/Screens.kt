@@ -76,6 +76,7 @@ var aiShelfFilter by remember { mutableStateOf("전체") }
 var aiFolderDlgOpen by remember { mutableStateOf(false) }
 var waitDlgOpen by remember { mutableStateOf(false) }
 var waitSecDraft by remember { mutableStateOf(loadVoiceWaitSec(ctx).toString()) }
+var sendWordDraft by remember { mutableStateOf(vSendWord) }
   LaunchedEffect(LauncherBackupManager.backupRev) {
 if (LauncherBackupManager.backupRev > 0) {
 cats = SMC.loadMemoCats(ctx)
@@ -184,7 +185,7 @@ fun sendChat(txt: String) { val q = txt.trim(); if (q.isEmpty() || isThinking) r
 val latestSendChat by rememberUpdatedState<(String) -> Unit> { q -> sendChat(q) }; SideEffect { vCb = latestSendChat }
 LaunchedEffect(isAiPage, pendingHomeAiQuery) { if (isAiPage && pendingHomeAiQuery.isNotBlank()) { val hq = pendingHomeAiQuery.trim(); mode = "AI"; sendChat(hq); pendingHomeAiQuery = "" } }
 LaunchedEffect(pendingVoiceSend) { if (pendingVoiceSend.isNotBlank()) { val vq = pendingVoiceSend.trim(); mode = "AI"; sendChat(vq); pendingVoiceSend = "" } }
-LaunchedEffect(vOn) { while (vOn) { delay(3200L); if (wakeLockRef?.isHeld != true) keepAw(ctx, true); if (vOn && !isThinking && !isAiBusy && !streamActive && !isTtsBusyNow() && !vSpkNow && (System.currentTimeMillis() - lastSttBeatMs) > 6500L) { if (vBuf.isNotBlank()) flushV(ctx) else sttGo(ctx, true) } } }
+LaunchedEffect(vOn) { while (vOn) { delay(3200L); if (wakeLockRef?.isHeld != true) keepAw(ctx, true); if (vOn && !isThinking && !isAiBusy && !streamActive && !isTtsBusyNow() && !vSpkNow && (System.currentTimeMillis() - lastSttBeatMs) > 6500L) { if (vBuf.isNotBlank() && !vTriggerMode) flushV(ctx) else sttGo(ctx, true) } } }
 val micP = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { if (it) { if (JarvisRuntime.on) JarvisRuntime.stop(ctx); vOn = true; isAiBusy = false; streamActive = false; vBuf = ""; keepAw(ctx, true); sttGo(ctx, true) } }
 val vStart: () -> Unit = { vCb = latestSendChat; if (ctx.checkSelfPermission("android.permission.RECORD_AUDIO") == 0) { if (JarvisRuntime.on) JarvisRuntime.stop(ctx); vOn = true; isAiBusy = false; streamActive = false; vBuf = ""; keepAw(ctx, true); sttGo(ctx, true) } else micP.launch("android.permission.RECORD_AUDIO") }
   if (blkOn) { Surface(color = Color.Black, modifier = Modifier.fillMaxSize().clickable { blkOn = false }) { Column(Modifier.fillMaxSize(), Arrangement.Center, Alignment.CenterHorizontally) { Text("🌙 암전 대화모드 (터치시 화면 켜짐) · " + vSt, fontSize = ui.bodySp, color = Color(0xFF6B7280)) } } } else Column(Modifier.fillMaxSize().padding(horizontal = ui.hPad, vertical = ui.vPad)) {
@@ -351,7 +352,7 @@ ChipBtn(if (thinkOn) "🧠" else "⚡", thinkOn, CA) { setThinkOn(ctx, !thinkOn)
 ChipBtn(if (streamOn) "🌊" else "📄", streamOn, CG) { setStreamOn(ctx, !streamOn); aiMsg = if (streamOn) "🌊 실시간 토큰 스트리밍" else "📄 일괄 출력" }
 ChipBtn(if (vOn) "🔴" else "🎙️", vOn, CA) { if (vOn) vStop(ctx) else vStart() }
 ChipBtn(if (wakeOnly) "👂" else "🗣️", wakeOnly, CA) { setWakeOnly(ctx, !wakeOnly); aiMsg = if (wakeOnly) "👂 호출어 대기 ON: [${wakeWord}] 부를 때만 반응" else "🗣️ 상시 반응 모드" }
-ChipBtn("⏱️${vWaitSec}", waitDlgOpen || vOn, CW) { waitSecDraft = vWaitSec.toString(); waitDlgOpen = true }
+ChipBtn(if (vTriggerMode) "🗣️${vSendWord}" else "⏱️${vWaitSec}·🗣️${vSendWord}", waitDlgOpen || vOn, if (vTriggerMode) CA else CW) { waitSecDraft = vWaitSec.toString(); sendWordDraft = vSendWord; waitDlgOpen = true }
 ChipBtn(if (ttsOn) "🔊" else "🔇", ttsOn, CG) { ttsOn = !ttsOn; if (!ttsOn) stopOneShotTts() }
 ChipBtn("🌙", blkOn, CW) { keepAw(ctx, true); blkOn = true }
 }
@@ -646,10 +647,30 @@ onDismiss = { memoFolderDlgOpen = false }
 if (waitDlgOpen) {
 AlertDialog(
 onDismissRequest = { waitDlgOpen = false },
-title = { Text("⏱️ 음성 대기 시간 설정 (1~30초)", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = CG) },
+title = { Text("🎙️ 음성 전송 방식 & 트리거 단어", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = CG) },
 text = {
 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-Text("말을 멈춘 뒤 AI가 전송·응답하기까지 기다리는 시간입니다. 프리셋을 누르거나 아래에 초 단위로 직접 입력하세요.", fontSize = ui.subSp, color = CM)
+Text("음성 대화 및 웹앱 보이스코딩에서 전송하는 방식을 선택하세요. 타이머 모드에서도 트리거 단어를 말하면 즉시 전송됩니다.", fontSize = ui.subSp, color = CM)
+Row(FMW.horizontalScroll(rememberScrollState()), horizontalArrangement = HS6, verticalAlignment = CV) {
+  ChipBtn("⏱️ ${vWaitSec}초 침묵 자동전송", !vTriggerMode, CG) { setVoiceTriggerMode(ctx, false); aiMsg = "⏱️ ${vWaitSec}초 침묵 자동전송 + '${vSendWord}' 즉시전송" }
+  ChipBtn("🗣️ 단어('${vSendWord}')로만 전송", vTriggerMode, CA) { setVoiceTriggerMode(ctx, true); aiMsg = "🗣️ '${vSendWord}' 말할 때만 전송 (침묵해도 계속 이어듣기)" }
+}
+Box(Modifier.fillMaxWidth().height(0.8.dp).background(CBDR))
+Text("🗣️ 전송 트리거 단어 (쉼표로 여러 개 지정 가능)", fontSize = ui.subSp, fontWeight = FontWeight.Bold, color = CA)
+Row(FMW.horizontalScroll(rememberScrollState()), horizontalArrangement = HS6, verticalAlignment = CV) {
+  listOf("전송", "오버", "실행", "보내줘", "코딩해", "완료").forEach { tw ->
+    ChipBtn(tw, vSendWord == tw, CA) { sendWordDraft = setVoiceSendWord(ctx, tw); aiMsg = "🗣️ 전송 트리거 단어: '$tw' 저장됨" }
+  }
+}
+OutlinedTextField(
+  value = sendWordDraft,
+  onValueChange = { sendWordDraft = it.take(24) },
+  label = { Text("트리거 단어 직접 수정 (예: 전송, 오버)") },
+  singleLine = true,
+  modifier = FMW
+  )
+Box(Modifier.fillMaxWidth().height(0.8.dp).background(CBDR))
+Text("⏱️ 침묵 자동전송 대기 시간 (1~30초)", fontSize = ui.subSp, fontWeight = FontWeight.Bold, color = CW)
 Row(FMW.horizontalScroll(rememberScrollState()), horizontalArrangement = HS6, verticalAlignment = CV) {
 listOf(1, 2, 3, 5, 8, 10, 15).forEach { sec ->
 ChipBtn("${sec}초", vWaitSec == sec, CG) {
@@ -676,8 +697,9 @@ confirmButton = {
 Button(onClick = {
 val parsed = waitSecDraft.toIntOrNull() ?: vWaitSec
 val nv = setVoiceWaitSec(ctx, parsed)
-waitSecDraft = nv.toString()
-aiMsg = "⏱️ 음성 대기 시간이 ${nv}초로 적용되었습니다."
+val nw = setVoiceSendWord(ctx, sendWordDraft)
+waitSecDraft = nv.toString(); sendWordDraft = nw
+aiMsg = "✅ 음성 설정 저장됨 (${if (vTriggerMode) "🗣️'$nw' 전용" else "⏱️${nv}초 + 🗣️'$nw'"})"
 waitDlgOpen = false
 }) { Text("적용") }
 },

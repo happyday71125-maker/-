@@ -127,6 +127,7 @@ fun WebAppStudioView(onClose: () -> Unit, onSaveToMemo: (String) -> Unit) {
     if (patchHits > 0) {
      pendingAiHtml = patched
      statusMsg = "⚡ 부분 패치(공백보정 포함) ${patchHits}곳 준비됨! [✅ 코드 반영&실행]을 눌러 적용하세요."
+     if (voiceCodingOn && vCodeTts) speakOneShot(ctx, "부분 패치 ${patchHits}곳 준비 완료. 적용해 ${vSendWord}이라고 말씀하세요.")
     } else {
     val ex = extractCleanHtmlFromAi(aiAns)
     if (ex.contains("<html", true) || ex.contains("<!DOC" + "TYPE", true)) {
@@ -134,14 +135,14 @@ fun WebAppStudioView(onClose: () -> Unit, onSaveToMemo: (String) -> Unit) {
      if (isStarterBlank) {
       prevCodeBackup = codeTfv.text; setCode(ex)
       Regex("<title>(.*?)</title>", RegexOption.IGNORE_CASE).find(ex)?.groupValues?.getOrNull(1)?.trim()?.take(24)?.takeIf { it.isNotEmpty() }?.let { titleTfv = TextFieldValue(it, TextRange(it.length)) }
-      reloadTick++; if (viewMode == 0) setModeP(2); statusMsg = "✅ 새 웹앱 초안 반영 완료 (${ex.length}자)"
+      reloadTick++; if (viewMode == 0) setModeP(2); statusMsg = "✅ 새 웹앱 초안 반영 완료 (${ex.length}자)"; if (voiceCodingOn && vCodeTts) speakOneShot(ctx, "새 웹앱 생성이 완료되었습니다.")
      } else {
       pendingAiHtml = ex
-      statusMsg = "✅ 요청하신 코드가 준비되었습니다! [✅ 코드 반영&실행]을 눌러 적용하세요."
+      statusMsg = "✅ 요청하신 코드가 준비되었습니다! [✅ 코드 반영&실행]을 눌러 적용하세요."; if (voiceCodingOn && vCodeTts) speakOneShot(ctx, "코드 준비 완료. 적용해 ${vSendWord}이라고 말씀하세요.")
      }
     } else if (mode == "PATCH") {
      patchFailed = true
-     statusMsg = "⚠️ 부분 패치 매칭 0건 · [🔧 전체코드 수정으로 재요청] 버튼을 눌러 바로 재시도하세요."
+     statusMsg = "⚠️ 부분 패치 매칭 0건 · [🔧 전체코드 수정으로 재요청] 버튼을 눌러 바로 재시도하세요."; if (voiceCodingOn && vCodeTts) speakOneShot(ctx, "부분 패치 위치를 찾지 못했습니다. 전체 수정으로 재요청해 보세요.")
     }
     }
    }
@@ -196,6 +197,8 @@ fun toggleVoiceCoding() { if (voiceCodingOn) { stopVoiceCoding(); statusMsg = "�
 LaunchedEffect(aiBusy, voiceCodingOn) {
 if (!aiBusy && voiceCodingOn && !oneShotActive) {
 delay(500L)
+     var gd = 0
+     while (gd < 80 && isTtsBusyNow()) { delay(180L); gd++ }
 if (!aiBusy && voiceCodingOn && !oneShotActive) startVoiceCoding()
 }
 }
@@ -358,6 +361,11 @@ ChipBtn(tw, vSendWord == tw, CA) { voiceWordDraft = setVoiceSendWord(ctx, tw); s
 }
 }
 OutlinedTextField(value = voiceWordDraft, onValueChange = { voiceWordDraft = it.take(24) }, label = { Text("직접 입력 (쉼표로 복수 지정 가능)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+      WebHBar {
+       ChipBtn(if (vMuteBeep) "🔇 비프음 무음 ON" else "🔔 비프음 허용", vMuteBeep, CG) { setVoiceMuteBeep(ctx, !vMuteBeep); statusMsg = if (vMuteBeep) "🔇 마이크 비프음 무음 ON" else "🔔 비프음 기본 허용" }
+       ChipBtn(if (vCodeTts) "🔊 완료 음성안내 ON" else "🔇 완료 음성안내 OFF", vCodeTts, CA) { setVoiceCodeTts(ctx, !vCodeTts); statusMsg = if (vCodeTts) "🔊 보이스코딩 완료 TTS 안내 ON" else "🔇 보이스코딩 완료 TTS 안내 OFF" }
+      }
+      Text("• 음성 편집: \"방금 지워\" / \"취소\" (부분삭제) · \"전체 지우기\" · \"적용해 ${vSendWord}\" · \"오류 고쳐 ${vSendWord}\"", fontSize = 10.5.sp, color = CM)
 }
 },
 confirmButton = {

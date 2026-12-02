@@ -187,3 +187,107 @@ fun WebAppAiPane(
   }
  }
 }
+
+@Composable
+fun VoiceControlSettingsDialog(
+ ctx: android.content.Context,
+ ui: ResponsiveUi,
+ showWebAppOptions: Boolean = false,
+ onMessage: (String) -> Unit,
+ onDismiss: () -> Unit
+) {
+ var sendWordDraft by remember { mutableStateOf(vSendWord) }
+ var undoWordDraft by remember { mutableStateOf(vUndoWord) }
+ var clearWordDraft by remember { mutableStateOf(vClearWord) }
+ var holdSecDraft by remember { mutableStateOf(vMicHoldSec.toString()) }
+ var waitSecDraft by remember { mutableStateOf(vWaitSec.toString()) }
+ AlertDialog(
+  onDismissRequest = onDismiss,
+  title = { Text(if (showWebAppOptions) "🗣️ 보이스코딩 · 음성 제어 설정" else "🎙️ 음성 인식 · 트리거 설정", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = CG) },
+  text = {
+   Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Text("홈탭·AI채팅·웹앱 보이스코딩 전체 마이크에 공통 적용됩니다.", fontSize = ui.subSp, color = CM)
+    WebHBar {
+     ChipBtn("⏱️ ${vWaitSec}초 침묵 자동전송", !vTriggerMode, CG) { setVoiceTriggerMode(ctx, false); onMessage("⏱️ ${vWaitSec}초 침묵 자동전송 + '${vSendWord}' 즉시전송") }
+     ChipBtn("🗣️ 단어('${vSendWord}')로만 전송", vTriggerMode, CA) { setVoiceTriggerMode(ctx, true); onMessage("🗣️ '${vSendWord}' 말할 때만 전송 (침묵해도 이어듣기)") }
+    }
+    WebHBar {
+     ChipBtn(if (vMuteBeep) "🔇 비프음 무음 ON" else "🔔 비프음 허용", vMuteBeep, CG) { setVoiceMuteBeep(ctx, !vMuteBeep); onMessage(if (vMuteBeep) "🔇 마이크 비프음 무음 ON" else "🔔 비프음 기본 허용") }
+     ChipBtn(if (vDeepMuteBeep) "🔇 강력 무음 ON" else "🔈 강력 무음 OFF", vDeepMuteBeep, CA) { setVoiceDeepMuteBeep(ctx, !vDeepMuteBeep); onMessage(if (vDeepMuteBeep) "🔇 시스템 효과음까지 강력 무음 ON" else "🔈 강력 무음 OFF") }
+     ChipBtn(if (vSafeUndo) "🛡️ 오인식 방지 ON" else "⚡ 짧은 취소 허용", vSafeUndo, CG) { setVoiceSafeUndo(ctx, !vSafeUndo); onMessage(if (vSafeUndo) "🛡️ 지정된 부분삭제 명령어만 인식" else "⚡ 짧은 '취소/지워줘'도 허용") }
+    }
+    if (showWebAppOptions) {
+     WebHBar {
+      ChipBtn(if (vAutoApplyCode) "⚡ 즉시 반영 ON" else "✋ 수동 반영", vAutoApplyCode, CG) { setVoiceAutoApplyCode(ctx, !vAutoApplyCode); onMessage(if (vAutoApplyCode) "⚡ 보이스코딩 완료 시 즉시 반영 ON" else "✋ 수동 반영 모드") }
+      ChipBtn(if (vCodeTts) "🔊 완료 음성안내 ON" else "🔇 완료 음성안내 OFF", vCodeTts, CA) { setVoiceCodeTts(ctx, !vCodeTts); onMessage(if (vCodeTts) "🔊 완료 TTS 안내 ON" else "🔇 완료 TTS 안내 OFF") }
+     }
+    }
+    Box(Modifier.fillMaxWidth().height(0.8.dp).background(CBDR))
+    Text("🎙️ 마이크 인식 유지 시간 (무음 시 자동 종료 · 0=무제한)", fontSize = ui.subSp, fontWeight = FontWeight.Bold, color = CG)
+    WebHBar {
+     listOf(15 to "15초", 30 to "30초", 60 to "60초", 120 to "2분", 0 to "∞ 무제한").forEach { (sec, lb) ->
+      ChipBtn(lb, vMicHoldSec == sec, CG) {
+       val nv = setVoiceMicHoldSec(ctx, sec)
+       holdSecDraft = nv.toString()
+       onMessage(if (nv <= 0) "🎙️ 마이크 유지 시간: 무제한 (직접 끌 때까지 유지)" else "🎙️ 마이크 유지 시간: ${nv}초 저장됨")
+      }
+     }
+    }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = CV, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+     OutlinedTextField(
+      value = holdSecDraft,
+      onValueChange = { raw -> holdSecDraft = raw.filter { it.isDigit() }.take(3) },
+      label = { Text("유지 시간 직접 입력 (0=무제한, 10~300초)") },
+      singleLine = true,
+      modifier = Modifier.weight(1f)
+     )
+    }
+    Box(Modifier.fillMaxWidth().height(0.8.dp).background(CBDR))
+    Text("🗣️ 전송 트리거 단어 (쉼표로 복수 지정)", fontSize = ui.subSp, fontWeight = FontWeight.Bold, color = CA)
+    WebHBar {
+     listOf("전송", "오버", "실행", "보내줘", "코딩해", "완료").forEach { tw ->
+      ChipBtn(tw, vSendWord == tw, CA) { sendWordDraft = setVoiceSendWord(ctx, tw); onMessage("🗣️ 전송 트리거 단어: '$tw' 저장됨") }
+     }
+    }
+    OutlinedTextField(value = sendWordDraft, onValueChange = { sendWordDraft = it.take(24) }, label = { Text("전송 트리거 단어 (예: 전송, 오버)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+    OutlinedTextField(value = undoWordDraft, onValueChange = { undoWordDraft = it.take(64) }, label = { Text("부분 삭제 명령어 (예: 방금 지워, 방금 취소)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+    OutlinedTextField(value = clearWordDraft, onValueChange = { clearWordDraft = it.take(64) }, label = { Text("전체 삭제 명령어 (예: 전체 지우기, 다 지워)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+    Box(Modifier.fillMaxWidth().height(0.8.dp).background(CBDR))
+    Text("⏱️ 침묵 자동전송 대기 시간 (타이머 모드, 1~30초)", fontSize = ui.subSp, fontWeight = FontWeight.Bold, color = CW)
+    WebHBar {
+     listOf(1, 2, 3, 5, 8, 10, 15).forEach { sec ->
+      ChipBtn("${sec}초", vWaitSec == sec, CG) { val nv = setVoiceWaitSec(ctx, sec); waitSecDraft = nv.toString(); onMessage("⏱️ 침묵 자동전송: ${nv}초") }
+     }
+    }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = CV, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+     OutlinedButton(onClick = { val nv = setVoiceWaitSec(ctx, vWaitSec - 1); waitSecDraft = nv.toString() }, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)) { Text("−1초", fontSize = ui.subSp, color = CW) }
+     OutlinedTextField(value = waitSecDraft, onValueChange = { raw -> waitSecDraft = raw.filter { it.isDigit() }.take(2) }, label = { Text("직접 입력 (초)") }, singleLine = true, modifier = Modifier.weight(1f))
+     OutlinedButton(onClick = { val nv = setVoiceWaitSec(ctx, vWaitSec + 1); waitSecDraft = nv.toString() }, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)) { Text("+1초", fontSize = ui.subSp, color = CA) }
+    }
+   }
+  },
+  confirmButton = {
+   Button(onClick = {
+    val nw = setVoiceSendWord(ctx, sendWordDraft)
+    val nu = setVoiceUndoWord(ctx, undoWordDraft)
+    val nc = setVoiceClearWord(ctx, clearWordDraft)
+    val nh = setVoiceMicHoldSec(ctx, holdSecDraft.toIntOrNull() ?: vMicHoldSec)
+    val nv = setVoiceWaitSec(ctx, waitSecDraft.toIntOrNull() ?: vWaitSec)
+    val hLbl = if (nh <= 0) "∞" else "${nh}초"
+    onMessage("✅ 음성 설정 저장됨 (유지 ${hLbl} · ${if (vTriggerMode) "🗣️'$nw'" else "⏱️${nv}초+🗣️'$nw'"})")
+    onDismiss()
+   }) { Text("적용") }
+  },
+  dismissButton = {
+   Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+    TextButton(onClick = {
+     resetVoiceCmdDefaults(ctx)
+     sendWordDraft = vSendWord; undoWordDraft = vUndoWord; clearWordDraft = vClearWord
+     holdSecDraft = vMicHoldSec.toString(); waitSecDraft = vWaitSec.toString()
+     onMessage("↺ 음성 명령어·유지시간 기본값으로 복원됨")
+    }) { Text("↺ 초기화", color = CM) }
+    TextButton(onClick = onDismiss) { Text("닫기") }
+   }
+  }
+ )
+}

@@ -60,7 +60,7 @@ fun LiveWebAppRunner(htmlCode: String, reloadTick: Int, modifier: Modifier = Mod
  val errCb by rememberUpdatedState(onJsError)
  AndroidView(
   factory = { c -> WebView(c).apply {
-   settings.javaScriptEnabled = true; settings.domStorageEnabled = true; settings.databaseEnabled = true
+   settings.javaScriptEnabled = true; settings.domStorageEnabled = true
    settings.allowFileAccess = false; settings.allowContentAccess = false; settings.useWideViewPort = true; settings.loadWithOverviewMode = true
    webChromeClient = object : WebChromeClient() {
     override fun onConsoleMessage(cm: android.webkit.ConsoleMessage): Boolean {

@@ -137,6 +137,10 @@ fun stopOneShotDictation() = uiP(0L) {
 }
 fun syncDictationBuffer(ctx: Context, manualText: String) = uiP(0L) {
     val normalized = manualText.trimEnd()
+    if (JarvisRuntime.on || normalized.isEmpty()) {
+        JarvisRuntime.jBuf = normalized
+        if (normalized.isEmpty()) JarvisRuntime.jBufUndoStack.clear()
+    }
     if (!oneShotActive || dPhraseCb != null) {
         dictAccumText = normalized
         dictLastEmitted = manualText
@@ -226,10 +230,11 @@ fun listenDictStep(
                         val (wk, _) = matchWakePhrase(pt, wakeWord)
                         if (wk) { emitPart(pt); onStatus("🗣️ $pt") }
                     } else {
-                        val comb = if (dictAccumText.isBlank()) pt else if (dictAccumText.endsWith(10.toChar())) dictAccumText + pt else "$dictAccumText $pt"
+                    val baseAcc = if (onPhrase != null && vTriggerMode) JarvisRuntime.jBuf else dictAccumText
+                        val comb = if (baseAcc.isBlank()) pt else if (baseAcc.endsWith(10.toChar())) baseAcc + pt else "$baseAcc $pt"
                         emitPart(comb)
                         onStatus("🗣️ $pt")
-                        if (onPhrase == null && matchVoiceSendWord(pt, vSendWord).first) {
+                        if ((onPhrase == null || vTriggerMode) && matchVoiceSendWord(pt, vSendWord).first) {
                          runCatching { sr.stopListening() }
                         }
                     }
@@ -331,9 +336,9 @@ fun listenDictStep(
                 .putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, targetCtx.packageName)
                 .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
                 .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-               .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, if (onPhrase == null) 60000L else 5000L) 
-                .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, if (onPhrase == null) 30000L else (vWaitSec.coerceIn(1, 30) * 1000L).coerceAtLeast(1500L))
-                .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, if (onPhrase == null) 30000L else (vWaitSec.coerceIn(1, 30) * 800L).coerceAtLeast(1200L))
+               .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, if (onPhrase == null || vTriggerMode) 60000L else 5000L) 
+                .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, if (onPhrase == null || vTriggerMode) 30000L else (vWaitSec.coerceIn(1, 30) * 1000L).coerceAtLeast(1500L))
+                .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, if (onPhrase == null || vTriggerMode) 30000L else (vWaitSec.coerceIn(1, 30) * 800L).coerceAtLeast(1200L))
         )
     }.onFailure {
         if (appInFg && onPhrase == null) {
@@ -383,6 +388,8 @@ object JarvisRuntime {
  var busy by mutableStateOf(false)
  var input by mutableStateOf("")
  var status by mutableStateOf<String?>(null)
+ var jBuf = ""
+ val jBufUndoStack = mutableListOf<String>()
  var hist = listOf<ChatMsg>()
  var lastBeatMs = 0L
  var navCb: (Int) -> Unit = {}
@@ -399,24 +406,24 @@ object JarvisRuntime {
   if (vOn) vStop(ctx)
         loadAiCfg(ctx)
         loadVoiceWaitSec(ctx)
-  on = true; busy = false; JarvisController.sleeping = false
+  on = true; busy = false; JarvisController.sleeping = false; jBuf = ""; jBufUndoStack.clear()
   if (wakeOnly) wakeFollowUpUntil = System.currentTimeMillis() + 18000L
   keepAw(ctx, true)
-  status = if (wakeOnly) "👂🎙️ 자비스 ON (18초 즉시 경청 · 이후 [${wakeWord}] 호출 대기)" else "🤖🎙️ 자비스 상시 음성 비서 ON! 명령이나 질문을 편하게 말씀하세요."
+  status = if (wakeOnly) "👂🎙️ 자비스 ON (18초 즉시 경청 · 이후 [${wakeWord}] 호출 대기)" else if (vTriggerMode) "🗣️🎙️ 홈 음성 ON · '${vSendWord}' 말하면 전송 (침묵해도 이어듣기)" else "🤖🎙️ 자비스 상시 음성 비서 ON! 명령이나 질문을 편하게 말씀하세요."
   listenNow(ctx)
   watchJob?.cancel()
   watchJob = scope.launch {
    while (on) {
     delay(3200L)
     if (wakeLockRef?.isHeld != true) keepAw(ctx, true)
-    if (on && !busy && !isAiBusy && !streamActive && !isTtsBusyNow() && (!oneShotActive || System.currentTimeMillis() - lastBeatMs > 7500L)) {
+    if (on && !busy && !isAiBusy && !streamActive && !isTtsBusyNow() && (!oneShotActive || System.currentTimeMillis() - lastBeatMs > (if (vTriggerMode) 35000L else 7500L))) {
      listenNow(mainActRef ?: appCtxRef ?: ctx)
     }
    }
   }
  }
  fun stop(ctx: Context) {
-  on = false; busy = false; isAiBusy = false; streamActive = false; wakeFollowUpUntil = 0L
+  on = false; busy = false; isAiBusy = false; streamActive = false; wakeFollowUpUntil = 0L; jBuf = ""; jBufUndoStack.clear()
   watchJob?.cancel(); stopOneShotDictation(); stopOneShotTts(); keepAw(ctx, false)
   status = "⏹️ 자비스 상시 음성 비서 OFF"
  }
@@ -427,7 +434,7 @@ object JarvisRuntime {
  fun listenNow(ctx: Context) {
   if (!on || busy) return
   lastBeatMs = System.currentTimeMillis()
-  startOneShotDictation(ctx, "", { pt -> if (!JarvisController.sleeping) input = pt }, { _ -> }, { st -> if (st.startsWith("🗣️") || status == null || status!!.startsWith("🤖🎙️") || status!!.startsWith("👂") || status!!.startsWith("🌙")) status = st }, { if (on && appInFg) { on = false; fallbackCb() } }, { _, _ -> }, onPhrase = { ph -> processUtterance(ctx, ph, true) })
+  startOneShotDictation(ctx, if (vTriggerMode) jBuf else "", { pt -> if (!JarvisController.sleeping) input = pt }, { _ -> }, { st -> if (st.startsWith("🗣️") || status == null || status!!.startsWith("🤖🎙️") || status!!.startsWith("👂") || status!!.startsWith("🌙")) status = st }, { if (on && appInFg) { on = false; fallbackCb() } }, { _, _ -> }, onPhrase = { ph -> processUtterance(ctx, ph, true) })
  }
  fun waitTtsAndResume(ctx: Context, myGen: Long = activeGenId) {
   scope.launch {
@@ -451,11 +458,60 @@ object JarvisRuntime {
   }
  }
  fun processUtterance(ctx: Context, raw: String, fromVoice: Boolean = true) {
-  val tx = raw.trim()
+  var tx = raw.trim()
   if (tx.isEmpty()) { if (on && !busy) uiP(200L) { listenNow(ctx) }; return }
   if (fromVoice && lastEcho.isNotEmpty() && (tx == lastEcho || (tx.length >= 4 && lastEcho.contains(tx)))) { if (on && !busy) uiP(260L) { listenNow(ctx) }; return }
   loadAiCfg(ctx)
   val callNm = wakeWord.trim().ifBlank { "자비스" }
+  if (fromVoice && !JarvisController.sleeping && (!wakeOnly || System.currentTimeMillis() < wakeFollowUpUntil || jBuf.isNotBlank())) {
+   if (isClearAllPhrase(tx)) {
+    if (jBuf.isNotEmpty()) jBufUndoStack.add(jBuf)
+    jBuf = ""; input = ""; status = "🗑️ 전체 지움 완료! 새로 말씀하세요..."
+    if (on && !busy) uiP(40L) { listenNow(ctx) }
+    return
+   }
+   if (isPartialUndoPhrase(tx) && jBuf.isNotBlank()) {
+    jBuf = if (jBufUndoStack.isNotEmpty()) jBufUndoStack.removeAt(jBufUndoStack.lastIndex) else jBuf.trimEnd().substringBeforeLast(" ", "")
+    input = jBuf; status = "↩️ 방금 말한 구절 취소됨! 계속 말씀하세요..."
+    if (on && !busy) uiP(40L) { listenNow(ctx) }
+    return
+   }
+   val (hitTrig, trigRem) = matchVoiceSendWord(tx, vSendWord)
+   if (vTriggerMode) {
+    val isStopCmd = tx.replace(" ", "").let { it.contains("자비스꺼") || it == "음성종료" || it == "녹음중지" || it == "자비스종료" }
+    if (!isStopCmd) {
+     if (hitTrig) {
+      if (trigRem.isNotEmpty()) jBuf = if (jBuf.isBlank()) trigRem else "$jBuf $trigRem"
+      val fin = jBuf.trim()
+      jBuf = ""; jBufUndoStack.clear(); input = ""
+      if (fin.isEmpty()) {
+       status = "🗣️ '${vSendWord}' 대기 중 · 내용을 먼저 말씀하세요..."
+       if (on && !busy) uiP(40L) { listenNow(ctx) }
+       return
+      }
+      tx = fin
+     } else {
+      if (jBufUndoStack.size > 20) jBufUndoStack.removeAt(0)
+      jBufUndoStack.add(jBuf)
+      jBuf = if (jBuf.isBlank()) tx else "$jBuf $tx"
+      input = jBuf
+      status = "🗣️ '${vSendWord}' 대기 · 이어듣기 중..."
+      if (on && !busy) uiP(40L) { listenNow(ctx) }
+      return
+     }
+    }
+   } else if (hitTrig) {
+    val fin = (if (jBuf.isBlank()) trigRem else "$jBuf $trigRem").trim()
+    jBuf = ""; jBufUndoStack.clear()
+    if (fin.isEmpty()) { if (on && !busy) uiP(40L) { listenNow(ctx) }; return }
+    tx = fin
+   } else if (jBuf.isNotBlank()) {
+    tx = "$jBuf $tx".trim()
+    jBuf = ""; jBufUndoStack.clear()
+   }
+  } else if (!fromVoice) {
+   jBuf = ""; jBufUndoStack.clear()
+  }
   val (handled, rep) = JarvisController.handle(mainActRef ?: appCtxRef ?: ctx, tx, callNm, navCb, memoCb, notesCb, fromVoice)
   if (handled) {
    if (rep.isBlank()) { if (on && !busy) uiP(180L) { listenNow(ctx) }; return }

@@ -476,7 +476,7 @@ Surface(
                 onValueChange = { JarvisRuntime.input = it; syncDictationBuffer(homeCtx, it) },
                 placeholder = {
                     Text(
-                        if (JarvisRuntime.on) (if (wakeOnly) "👂 [${wakeWord}] 호출 대기 중..." else "🤖 자비스 경청 중...")
+                        if (JarvisRuntime.on) (if (wakeOnly && System.currentTimeMillis() >= wakeFollowUpUntil) "👂 [${wakeWord}] 호출 대기 중..." else if (vTriggerMode) "🗣️ '${vSendWord}' 말하면 전송 (이어듣기 중)..." else "🤖 자비스 경청 중...")
                         else "메모·일정 기록 또는 즉석 AI 질문...",
                         fontSize = 12.sp,
                         color = CD

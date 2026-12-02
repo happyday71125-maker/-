@@ -748,43 +748,6 @@ fun findSentenceRangeAt(text: String, pos: Int): IntRange? {
  while (e > s && text[e - 1].isWhitespace()) e--
  return if (s < e) s until e else null
 }
-fun buildHighlightedBookPage(
- text: String,
- query: String,
- isNight: Boolean,
- pageStartOff: Int = 0,
- bookHighlights: List<BookHighlight> = emptyList()
-): AnnotatedString {
- if (text.isEmpty()) return AnnotatedString("")
- val q = query.trim()
- val qRanges = if (q.isEmpty()) emptyList() else BookPassageSearcher.findMatchRangesInText(text, q, maxHits = 60)
- val pageEndOff = pageStartOff + text.length
- val pageHls = if (bookHighlights.isEmpty()) emptyList() else bookHighlights.filter { it.endOff > pageStartOff && it.startOff < pageEndOff }
- if (qRanges.isEmpty() && pageHls.isEmpty()) return AnnotatedString(text)
- val hlBg = if (isNight) Color(0x99D97706) else Color(0x88FACC15)
- val hlFg = if (isNight) Color(0xFFFFFBEB) else Color(0xFF1C1917)
- return buildAnnotatedString {
-  append(text)
-  pageHls.forEach { h ->
-   val ls = (h.startOff - pageStartOff).coerceIn(0, text.length)
-   val le = (h.endOff - pageStartOff).coerceIn(ls, text.length)
-   if (ls < le) {
-    val bgC = when (h.colorIdx) {
-     1 -> if (isNight) Color(0x6610B981) else Color(0x666EE7B7)
-     2 -> if (isNight) Color(0x66EC4899) else Color(0x66F9A8D4)
-     else -> if (isNight) Color(0x66F59E0B) else Color(0x77FDE047)
-    }
-    addStyle(SpanStyle(background = bgC, textDecoration = TextDecoration.Underline), ls, le)
-   }
-  }
-  qRanges.forEach { r ->
-   val s = r.first.coerceIn(0, text.length)
-   val e = (r.last + 1).coerceIn(s, text.length)
-   if (s < e) addStyle(SpanStyle(background = hlBg, color = hlFg), s, e)
-  }
- }
-}
-
 @Composable
 fun ReaderUnifiedSearchBar(
  books: List<BookItem>,
@@ -810,7 +773,7 @@ fun ReaderUnifiedSearchBar(
   if (q.isEmpty()) {
    hits = emptyList()
    searching = false
-  } else if (!effectiveAll && activeBook != null) {
+  } else if (!effectiveAll) {
    searching = true
    val computed = withContext(Dispatchers.Default) {
     BookPassageSearcher.searchBookBody(activeBook, activeBookFullText, q, maxHits = 80)
@@ -828,7 +791,7 @@ fun ReaderUnifiedSearchBar(
  }
  val matchedBookCount = remember(hits) { hits.map { it.bookId }.distinct().size }
  fun pageLabelOf(h: BookSearchHit): String {
-  if (!effectiveAll && activeBook != null && h.bookId == activeBook.id && activeBookPages.isNotEmpty()) {
+  if (!effectiveAll && h.bookId == activeBook.id && activeBookPages.isNotEmpty()) {
    val pIdx = activeBookPages.indexOfLast { it.s <= h.charOffset }.let { if (it >= 0) it else 0 }
    return "p.${pIdx + 1}/${activeBookPages.size}쪽 (${h.approxPct}%)"
   }
@@ -843,7 +806,7 @@ fun ReaderUnifiedSearchBar(
   Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
    Row(Modifier.fillMaxWidth(), SB, CV) {
     Text(
-     if (effectiveAll) "🔎 독서대 통합 본문·제목 검색" else "🔎 현재 책 검색 · 『${activeBook?.title?.take(14) ?: ""}』 (${activeCurVIdx + 1}/${activeBookPages.size.coerceAtLeast(1)}쪽)",
+     if (effectiveAll) "🔎 독서대 통합 본문·제목 검색" else "🔎 현재 책 검색 · 『${activeBook.title.take(14)}』 (${activeCurVIdx + 1}/${activeBookPages.size.coerceAtLeast(1)}쪽)",
      fontSize = ui.subSp,
      fontWeight = FontWeight.Bold,
      color = CA,

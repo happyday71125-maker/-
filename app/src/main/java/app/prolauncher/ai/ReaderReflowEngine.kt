@@ -118,46 +118,6 @@ starts[i] = sb.length
 }
 return BookReflowSource(sb.toString(), starts, ends)
 }
-fun paginateBookReflow(
-full: String,
-wPx: Int,
-hPx: Float,
-style: TextStyle,
-tm: TextMeasurer
-): List<PageSlice> {
-if (full.isBlank() || wPx <= 40 || hPx <= 40f) return listOf(PageSlice(0, full.length))
-val out = ArrayList<PageSlice>(64)
-val n = full.length
-var pos = 0
-while (pos < n && (full[pos] == '\n' || full[pos] == '\r')) pos++
-while (pos < n) {
-var winEnd = minOf(n, pos + 2000)
-if (winEnd < n) {
-val sp = full.indexOfAny(charArrayOf('\n', ' '), winEnd)
-if (sp in winEnd..minOf(n - 1, pos + 2400)) winEnd = sp + 1
-}
-var res = tm.measure(AnnotatedString(full.substring(pos, winEnd)), style = style, constraints = Constraints(maxWidth = wPx))
-if (winEnd < n && res.lineCount > 0 && res.getLineBottom(res.lineCount - 1) <= hPx) {
-winEnd = minOf(n, pos + 5200)
-res = tm.measure(AnnotatedString(full.substring(pos, winEnd)), style = style, constraints = Constraints(maxWidth = wPx))
-}
-if (res.lineCount <= 0) break
-var lastLn = 0
-for (ln in 0 until res.lineCount) {
-if (res.getLineBottom(ln) <= hPx) lastLn = ln else break
-}
-if (lastLn == res.lineCount - 1 && winEnd == n) {
-out.add(PageSlice(pos, n))
-break
-}
-val cut = res.getLineEnd(lastLn, false).coerceAtLeast(1)
-out.add(PageSlice(pos, (pos + cut).coerceAtMost(n)))
-pos += cut
-while (pos < n && (full[pos] == '\n' || full[pos] == '\r')) pos++
-}
-return if (out.isEmpty()) listOf(PageSlice(0, n)) else out
-}
-
 @Composable
 fun ReaderShelfSection(
 ctx: Context, ui: ResponsiveUi, books: List<BookItem>, bCats: List<String>, allCats: List<String>,

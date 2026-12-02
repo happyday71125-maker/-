@@ -509,7 +509,7 @@ suspend fun callLlmHttp(sysPrompt: String, ragCtx: String, history: List<ChatMsg
  val chatGf = findLocalGguf()
  if (apiUrl.isBlank() || apiUrl == "local_gguf") {
   val useLiteRtFirst = liteRtF != null && (LiteRtLmBridge.enginePref == "LITERT" || (LiteRtLmBridge.enginePref == "AUTO" && (chatGf == null || !ProLlamaJni.ready)))
-  if (useLiteRtFirst && liteRtF != null) {
+  if (useLiteRtFirst) {
    LiteRtLmBridge.generate(liteRtF, fullSys, history, userMsg, onStream, genId, temp, ctxSize, maxTok, histTurns)?.let { return it }
   }
  }
@@ -970,7 +970,7 @@ object ScheduleBriefingManager {
             android.content.Intent(ctx, MainActivity::class.java).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP),
             android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE
         )
-        val b = if (android.os.Build.VERSION.SDK_INT >= 26) android.app.Notification.Builder(ctx, CH_ID) else android.app.Notification.Builder(ctx)
+        val b = android.app.Notification.Builder(ctx, CH_ID)
         b.setSmallIcon(android.R.drawable.ic_popup_reminder)
             .setContentTitle(title)
             .setContentText(body.lines().firstOrNull() ?: body)
@@ -983,7 +983,7 @@ object ScheduleBriefingManager {
                 android.content.Intent(ctx, BriefingReceiver::class.java).putExtra("mode", "STOP_BRIEF"),
                 android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE
             )
-            b.addAction(android.app.Notification.Action.Builder(android.R.drawable.ic_media_pause, "⏹️ 낭독 중지", stopPi).build())
+            b.addAction(android.app.Notification.Action.Builder(android.graphics.drawable.Icon.createWithResource(ctx, android.R.drawable.ic_media_pause), "⏹️ 낭독 중지", stopPi).build())
         }
         nm.notify(notifId, b.build())
     }

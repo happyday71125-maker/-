@@ -327,8 +327,8 @@ object EbookTextReflower {
   if (n == 0) return emptyList()
   var out: ArrayList<FootnoteSpan>? = null
   fun emit(s: Int, e: Int, uni: Boolean, lineRef: Boolean = false) {
-   if (out == null) out = ArrayList(4)
-   out!!.add(FootnoteSpan(s, e, uni, lineRef))
+   val list = out ?: ArrayList<FootnoteSpan>(4).also { out = it }
+   list.add(FootnoteSpan(s, e, uni, lineRef))
   }
   var i = 0
   while (i < n) {

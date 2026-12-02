@@ -48,7 +48,7 @@ fun WebAppStudioView(onClose: () -> Unit, onSaveToMemo: (String) -> Unit) {
  var prevCodeBackup by remember { mutableStateOf<String?>(null) }
  var lastGenMode by remember { mutableStateOf("MODIFY") }; var lastUserReq by remember { mutableStateOf("") }; var patchFailed by remember { mutableStateOf(false) }
  var lastJsErr by remember { mutableStateOf("") }
- var voiceCodingOn by remember { mutableStateOf(false) }; var voiceDlgOpen by remember { mutableStateOf(false) }; var voiceWordDraft by remember { mutableStateOf(vSendWord) }; var voiceUndoDraft by remember { mutableStateOf(vUndoWord) }; var voiceClearDraft by remember { mutableStateOf(vClearWord) }
+ var voiceCodingOn by remember { mutableStateOf(false) }; var voiceDlgOpen by remember { mutableStateOf(false) }
  SideEffect { loadVoiceWaitSec(ctx) }
  var statusMsg by remember { mutableStateOf("🌐 상단 드롭다운 웹앱 스튜디오 · 실행 & 소형 AI 개발") }
 
@@ -223,7 +223,7 @@ DisposableEffect(Unit) { onDispose { if (voiceCodingOn) stopOneShotDictation() }
    aiPromptIn = aiPromptIn, onPrompt = { aiPromptIn = it },
    aiAns = aiAns, aiBusy = aiBusy, hasEndHtml = hasEndHtml,
    hasPendingCode = pendingAiHtml != null, canUndoCode = prevCodeBackup != null, patchFailed = patchFailed && lastUserReq.isNotBlank(),
-   voiceCodingOn = voiceCodingOn, onToggleVoice = ::toggleVoiceCoding, onOpenVoiceCfg = { voiceWordDraft = vSendWord; voiceUndoDraft = vUndoWord; voiceClearDraft = vClearWord; voiceDlgOpen = true },
+   voiceCodingOn = voiceCodingOn, onToggleVoice = ::toggleVoiceCoding, onOpenVoiceCfg = { voiceDlgOpen = true },
    onLaunch = ::launchAi, onStop = ::stopAi,
      onRetryFullModify = { val rq = lastUserReq.trim(); if (rq.isNotEmpty()) { aiReqMode = "MODIFY"; patchFailed = false; launchAi("MODIFY", rq) } },
    onApplyRun = ::applyPendingAiCode, onDiscardPending = { pendingAiHtml = null; statusMsg = "코드 반영을 취소했습니다." },
@@ -361,37 +361,7 @@ LiveWebAppRunner(codeTfv.text, reloadTick, Modifier.weight(1f).fillMaxWidth()) {
    }
   }
 if (voiceDlgOpen) {
- AlertDialog(
-onDismissRequest = { voiceDlgOpen = false },
-title = { Text("🗣️ 보이스코딩 전송 트리거 단어", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = CG) },
-  text = {
-Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-Text("음성으로 설명하다가 전송 단어를 말하면 자동으로 AI에게 코딩 요청이 전송됩니다. (AI 채팅창과 연동)", fontSize = ui.subSp, color = CM)
-WebHBar {
-listOf("전송", "오버", "실행", "보내줘", "코딩해", "완료").forEach { tw ->
-ChipBtn(tw, vSendWord == tw, CA) { voiceWordDraft = setVoiceSendWord(ctx, tw); statusMsg = "🗣️ 전송 트리거 단어: '$tw' 적용됨" }
-}
-}
-OutlinedTextField(value = voiceWordDraft, onValueChange = { voiceWordDraft = it.take(24) }, label = { Text("전송 트리거 단어 (쉼표 구분)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-OutlinedTextField(value = voiceUndoDraft, onValueChange = { voiceUndoDraft = it.take(64) }, label = { Text("부분 삭제 명령어 (쉼표 구분)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-OutlinedTextField(value = voiceClearDraft, onValueChange = { voiceClearDraft = it.take(64) }, label = { Text("전체 삭제 명령어 (쉼표 구분)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-      WebHBar {
-       ChipBtn(if (vAutoApplyCode) "⚡ 즉시 반영 ON" else "✋ 수동 반영", vAutoApplyCode, CG) { setVoiceAutoApplyCode(ctx, !vAutoApplyCode); statusMsg = if (vAutoApplyCode) "⚡ 보이스코딩 완료 시 즉시 반영 ON" else "✋ 수동 반영 모드" }
-       ChipBtn(if (vCodeTts) "🔊 완료 음성안내 ON" else "🔇 완료 음성안내 OFF", vCodeTts, CA) { setVoiceCodeTts(ctx, !vCodeTts); statusMsg = if (vCodeTts) "🔊 보이스코딩 완료 TTS 안내 ON" else "🔇 보이스코딩 완료 TTS 안내 OFF" }
-      }
-      WebHBar {
-       ChipBtn(if (vMuteBeep) "🔇 비프음 무음 ON" else "🔔 비프음 허용", vMuteBeep, CG) { setVoiceMuteBeep(ctx, !vMuteBeep); statusMsg = if (vMuteBeep) "🔇 마이크 비프음 무음 ON" else "🔔 비프음 기본 허용" }
-       ChipBtn(if (vDeepMuteBeep) "🔇 강력 무음 ON" else "🔈 강력 무음 OFF", vDeepMuteBeep, CA) { setVoiceDeepMuteBeep(ctx, !vDeepMuteBeep); statusMsg = if (vDeepMuteBeep) "🔇 시스템 효과음까지 강력 무음 ON" else "🔈 강력 무음 OFF" }
-       ChipBtn(if (vSafeUndo) "🛡️ 오인식 방지 ON" else "⚡ 짧은 취소 허용", vSafeUndo, CG) { setVoiceSafeUndo(ctx, !vSafeUndo); statusMsg = if (vSafeUndo) "🛡️ 지정된 부분삭제 명령어만 인식" else "⚡ 짧은 '취소/지워줘'도 허용" }
-      }
-      Text("• 음성 제어: \"적용해 ${vSendWord}\" · \"오류 고쳐 ${vSendWord}\" · \"되돌려 ${vSendWord}\"", fontSize = 10.5.sp, color = CM)
-}
-},
-confirmButton = {
-Button(onClick = { val nw = setVoiceSendWord(ctx, voiceWordDraft); val nu = setVoiceUndoWord(ctx, voiceUndoDraft); val nc = setVoiceClearWord(ctx, voiceClearDraft); voiceWordDraft = nw; voiceUndoDraft = nu; voiceClearDraft = nc; statusMsg = "🗣️ 보이스코딩 명령어 저장됨 ('$nw')"; voiceDlgOpen = false }) { Text("적용") }
-},
-dismissButton = { TextButton(onClick = { voiceDlgOpen = false }) { Text("닫기") } }
-)
+ VoiceControlSettingsDialog(ctx = ctx, ui = ui, showWebAppOptions = true, onMessage = { statusMsg = it }, onDismiss = { voiceDlgOpen = false })
 }
  }
 }

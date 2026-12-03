@@ -971,7 +971,7 @@ object ScheduleBriefingManager {
             android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE
         )
         val b = android.app.Notification.Builder(ctx, CH_ID)
-        b.setSmallIcon(android.R.drawable.ic_popup_reminder)
+        b.setSmallIcon(R.drawable.ic_notif_vec)
             .setContentTitle(title)
             .setContentText(body.lines().firstOrNull() ?: body)
             .setStyle(android.app.Notification.BigTextStyle().bigText(body))
@@ -983,7 +983,7 @@ object ScheduleBriefingManager {
                 android.content.Intent(ctx, BriefingReceiver::class.java).putExtra("mode", "STOP_BRIEF"),
                 android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE
             )
-            b.addAction(android.app.Notification.Action.Builder(android.graphics.drawable.Icon.createWithResource(ctx, android.R.drawable.ic_media_pause), "⏹️ 낭독 중지", stopPi).build())
+            b.addAction(android.app.Notification.Action.Builder(android.graphics.drawable.Icon.createWithResource(ctx, R.drawable.ic_notif_vec), "낭독 중지", stopPi).build())
         }
         nm.notify(notifId, b.build())
     }

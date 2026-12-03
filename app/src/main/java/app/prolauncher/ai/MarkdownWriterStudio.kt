@@ -937,7 +937,7 @@ fun MarkdownWriterView(
         Column(Modifier.fillMaxSize().padding(horizontal = ui.hPad, vertical = ui.vPad), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(Modifier.fillMaxWidth(), SB, CV) {
                 Column(Modifier.weight(1f)) {
-                    Text("✍️ 마크다운 작성 스튜디오", fontSize = ui.titleSp, fontWeight = FontWeight.Bold, color = CW, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(":writer: 마크다운 스튜디오", fontSize = ui.titleSp, fontWeight = FontWeight.Bold, color = CW, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(statusMsg, fontSize = ui.subSp, color = CG, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = CV) {
@@ -1270,7 +1270,7 @@ fun MarkdownWriterView(
         }
         if (writerFolderDlgOpen) {
             FolderManageDialog(
-                title = "📁 문서 스튜디오 폴더 관리 및 백업",
+                title = ":folder: 마크다운 스튜디오 폴더 · 백업",
                 folders = writerFolders,
                 selectedFolder = shelfFolderFilter,
                 ui = ui,

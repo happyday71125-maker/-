@@ -513,7 +513,7 @@ fun HomeAppFolderDialog(
  }
  AlertDialog(
   onDismissRequest = onDismiss,
-  title = { Text("📁 홈·앱서랍 폴더 관리 및 백업", fontSize = ui.titleSp, fontWeight = FontWeight.Bold, color = CG) },
+  title = { Text(":folder: 홈 · 앱 서랍 폴더 · 백업", fontSize = ui.titleSp, fontWeight = FontWeight.Bold, color = CG) },
   text = {
    Column(Modifier.fillMaxWidth().heightIn(max = 460.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = CV, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -665,7 +665,7 @@ fun UnifiedBackupSettingsPanel(ctx: Context, repo: LauncherRepository, ui: Respo
    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
     Text("📦 런처 전체 통합 백업 및 무충돌 병합 복원", fontWeight = FontWeight.Bold, fontSize = ui.bodySp, color = CG)
     Text(
-     "5개 탭(홈 앱폴더 · 문서 스튜디오 · 독서대 도서/책갈피 · 메모장 · AI 대화방)의 모든 데이터와 폴더 구조를 한 번에 백업하거나 기존 자료 손실 없이 안전하게 합쳐 복원합니다.",
+     "전체 워크스페이스(홈 · 마크다운 스튜디오 · 독서대 · 웹앱 · 메모장 · AI 스튜디오)의 모든 데이터와 폴더 구조를 한 번에 백업하거나 기존 자료 손실 없이 안전하게 합쳐 복원합니다.",
      fontSize = ui.subSp,
      color = CM
     )
@@ -690,7 +690,7 @@ fun UnifiedBackupSettingsPanel(ctx: Context, repo: LauncherRepository, ui: Respo
   }
   val itemsInfo = listOf(
    Triple("🏠 홈 · 앱서랍 폴더", "폴더 ${appFolders.size}개 · 즐겨찾기 ${repo.getFavoritePackages().size}개", "HOME" to "prolauncher_home_backup.json"),
-   Triple("✍️ 문서 작성 스튜디오", "폴더 ${writerFolders.size}개 · 마크다운 문서 ${writerDocs.size}건", "WRITER" to "prolauncher_writer_backup.json"),
+   Triple(":writer: 마크다운 스튜디오", "폴더 ${writerFolders.size}개 · 마크다운 문서 ${writerDocs.size}건", "WRITER" to "prolauncher_writer_backup.json"),
    Triple("📖 독서대 (도서·책갈피·독서노트)", "폴더 ${bookFolders.size}개 · 도서 ${books.size}권", "READER" to "prolauncher_reader_backup.json"),
    Triple("📝 메모장 (체크리스트·일정)", "폴더 ${memoFolders.size}개 · 메모 ${notes.size}건", "MEMO" to "prolauncher_memo_backup.json"),
    Triple("🦙 AI 대화 보관함", "폴더 ${aiFolders.size}개 · 저장 대화 ${aiSessions.size}건", "AI" to "prolauncher_ai_chats_backup.json")

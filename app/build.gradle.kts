@@ -11,8 +11,8 @@ android {
         applicationId = "app.prolauncher.ai.v3"
         minSdk = 26
         targetSdk = 34
-        versionCode = (System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()?.let { 123000 + it } ?: 123000)
-        versionName = "0.0.23"
+        versionCode = (System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()?.let { 124000 + it } ?: 124000)
+        versionName = "0.0.24"
     }
     if (file("fixed.keystore").let { it.exists() && it.length() > 100L }) {
         signingConfigs { getByName("debug") { storeFile = file("fixed.keystore") } }
@@ -23,8 +23,8 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     packaging {
-        jniLibs { pickFirsts += setOf("**/libc++_shared.so", "**/libonnxruntime.so", "**/libonnxruntime4j_jni.so", "**/liblitertlm_jni.so", "**/libLiteRt.so", "**/libLiteRtClGlAccelerator.so") }
-        resources { excludes += setOf("/META-INF/{AL2.0,LGPL2.1}", "META-INF/DEPENDENCIES") }
+        jniLibs { useLegacyPackaging = true; pickFirsts += setOf("**/libc++_shared.so", "**/libonnxruntime.so", "**/libonnxruntime4j_jni.so", "**/liblitertlm_jni.so", "**/libLiteRt.so", "**/libLiteRtClGlAccelerator.so") }
+        resources { excludes += setOf("/META-INF/{AL2.0,LGPL2.1}", "META-INF/DEPENDENCIES", "META-INF/LICENSE*", "META-INF/NOTICE*", "META-INF/*.kotlin_module", "DebugProbesKt.bin", "org/bouncycastle/pqc/**") }
     }
 }
 kotlin {

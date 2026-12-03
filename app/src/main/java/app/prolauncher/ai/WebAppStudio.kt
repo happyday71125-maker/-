@@ -50,7 +50,7 @@ fun WebAppStudioView(onClose: () -> Unit, onSaveToMemo: (String) -> Unit) {
  var lastJsErr by remember { mutableStateOf("") }
  var voiceCodingOn by remember { mutableStateOf(false) }; var voiceDlgOpen by remember { mutableStateOf(false) }
  SideEffect { loadVoiceWaitSec(ctx) }
- var statusMsg by remember { mutableStateOf("🌐 상단 드롭다운 웹앱 스튜디오 · 실행 & 소형 AI 개발") }
+ var statusMsg by remember { mutableStateOf(":globe: 웹앱 스튜디오 · HTML5/WebGL GPU 실행 & AI 코딩") }
 
  fun setModeP(m: Int) { viewMode = m.coerceIn(0, 2); sp.edit().putInt("webapp_view_mode_v1", viewMode).apply() }
  fun setTokP(tk: Int) { val c = tk.coerceIn(512, 16384); maxTok = c; sp.edit().putInt("webapp_ai_max_tokens_v1", c).apply(); statusMsg = "🪙 최대 출력 토큰: ${c} 설정됨" }
@@ -166,7 +166,7 @@ fun WebAppStudioView(onClose: () -> Unit, onSaveToMemo: (String) -> Unit) {
  } else {
 if (aiMode == 0) aiMode = 1
 floatMin = false; voiceCodingOn = true
-statusMsg = "🎙️ 보이스코딩 듣는 중 · '${vSendWord}' 말하면 즉시 코딩 전송!"
+statusMsg = ":mic: 보이스 코딩 듣는 중 · '${vSendWord}' 말하면 즉시 코딩 전송!"
 startOneShotDictation(
 ctx = ctx,
 initText = aiPromptIn,
@@ -241,7 +241,7 @@ DisposableEffect(Unit) { onDispose { if (voiceCodingOn) stopOneShotDictation() }
   Column(Modifier.fillMaxSize().padding(horizontal = ui.hPad, vertical = ui.vPad), verticalArrangement = Arrangement.spacedBy(6.dp)) {
    Row(Modifier.fillMaxWidth(), SB, CV) {
     Column(Modifier.weight(1f)) {
-     Text("🌐 웹앱 개발·실행 스튜디오", fontSize = ui.titleSp, fontWeight = FontWeight.Bold, color = CW, maxLines = 1, overflow = TextOverflow.Ellipsis)
+     Text(":globe: 웹앱 스튜디오", fontSize = ui.titleSp, fontWeight = FontWeight.Bold, color = CW, maxLines = 1, overflow = TextOverflow.Ellipsis)
      Text(statusMsg, fontSize = ui.subSp, color = CG, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
     Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = CV) {
@@ -259,7 +259,7 @@ DisposableEffect(Unit) { onDispose { if (voiceCodingOn) stopOneShotDictation() }
     ChipBtn("▶️ 앱사용", viewMode == 1, CG) { setModeP(1) }
     ChipBtn("💻 코드편집", viewMode == 0, CW) { setModeP(0) }
     ChipBtn("◫ 동시보기", viewMode == 2, CA) { setModeP(2) }
-    ChipBtn(if (voiceCodingOn) "🔴 보이스코딩중" else "🎙️ 보이스코딩", voiceCodingOn, if (voiceCodingOn) Color(0xFFEF4444) else CG) { toggleVoiceCoding() }
+    ChipBtn(if (voiceCodingOn) ":rec: 보이스 코딩 중" else ":mic: 보이스 코딩", voiceCodingOn, if (voiceCodingOn) Color(0xFFEF4444) else CG) { toggleVoiceCoding() }
     ChipBtn("🔧 AI 수정요청", aiMode != 0 && aiReqMode == "MODIFY", CG) { aiReqMode = "MODIFY"; if (aiMode == 0) aiMode = 1; floatMin = false; statusMsg = "🔧 아래 AI 입력창에 원하는 코드 수정사항을 적어주세요." }
     ChipBtn(if (curPinned) "📌 홈고정됨" else "📌 홈고정", curPinned, if (curPinned) CG else CA) {
      saveApp()

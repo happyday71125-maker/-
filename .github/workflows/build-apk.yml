@@ -48,6 +48,10 @@ jobs:
             mkdir -p app/src/main/jniLibs/arm64-v8a
             cp /tmp/build_jni/libprollama_jni.so app/src/main/jniLibs/arm64-v8a/
           fi
+          STRIP_BIN=$(find "$ANDROID_NDK_LATEST_HOME" -name "llvm-strip" 2>/dev/null | head -n 1)
+          if [ -n "$STRIP_BIN" ] && [ -f app/src/main/jniLibs/arm64-v8a/libprollama_jni.so ]; then
+            "$STRIP_BIN" --strip-unneeded app/src/main/jniLibs/arm64-v8a/libprollama_jni.so || true
+          fi
           ls -lh app/src/main/jniLibs/arm64-v8a/libprollama_jni.so
           test "$(stat -c%s app/src/main/jniLibs/arm64-v8a/libprollama_jni.so)" -gt 2000000
           

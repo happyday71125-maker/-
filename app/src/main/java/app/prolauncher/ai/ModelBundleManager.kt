@@ -39,13 +39,26 @@ ctx.getSharedPreferences("pl_ai_v4_custom", Context.MODE_PRIVATE).edit().putStri
 }
 @Composable
 fun ChipBtn(text: String, sel: Boolean = false, col: Color = CG, onClick: () -> Unit) {
+ val fg = if (sel) col else CW
+ val (leadVec, leadTint, restTxt) = remember(text) { extractLeadingVectorIcon(text) }
 Surface(
 color = if (sel) col.copy(alpha = 0.18f) else CS2,
 shape = RoundedCornerShape(50),
 border = BorderStroke(if (sel) 1.dp else 0.7.dp, if (sel) col.copy(alpha = 0.75f) else CBDR),
 modifier = Modifier.clickable { onClick() }
 ) {
-Text(text, fontSize = 11.sp, fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Medium, color = if (sel) col else CW, maxLines = 1, softWrap = false, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
+Row(
+   modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+   verticalAlignment = Alignment.CenterVertically,
+   horizontalArrangement = Arrangement.spacedBy(4.dp)
+  ) {
+   if (leadVec != null) {
+    VIcon(icon = leadVec, tint = leadTint ?: fg, size = 13.dp)
+   }
+   if (restTxt.isNotEmpty() || leadVec == null) {
+    Text(if (leadVec != null) restTxt else text, fontSize = 11.sp, fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Medium, color = fg, maxLines = 1, softWrap = false)
+   }
+  }
 }
 }
 data class BookSortMeta(val sortOrder: Int = 0, val lastReadAt: Long = 0L, val pinned: Boolean = false, val charOffset: Int = -1)
@@ -297,7 +310,7 @@ var sTab by remember { mutableStateOf(0) }
 Column(Modifier.fillMaxSize().background(CBG).padding(horizontal = ui.hPad + 4.dp, vertical = ui.vPad + 4.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
 Row(Modifier.fillMaxWidth(), SB, CV) {
 Column {
-Text("⚙️ 런처 통합 환경설정", fontSize = (ui.titleSp.value + 2).sp, fontWeight = FontWeight.Bold, color = CW)
+Text(":settings: 통합 설정", fontSize = (ui.titleSp.value + 2).sp, fontWeight = FontWeight.Bold, color = CW)
 Text("항목별로 분리된 탭에서 원하는 설정을 깔끔하게 조절하세요", fontSize = ui.subSp, color = CM)
 }
 OutlinedButton(onClick = onClose) { Text("✕ 닫기", fontSize = ui.subSp, color = CG) }
@@ -363,13 +376,13 @@ Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalA
 }
 Surface(color = CS, shape = RoundedCornerShape(14.dp), border = BorderStroke(0.8.dp, CBDR), modifier = Modifier.fillMaxWidth()) {
 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-Text("🤖 자비스 음성 호출·접근성·도움말", fontWeight = FontWeight.Bold, fontSize = ui.bodySp, color = CA)
+Text(":mic: 음성 비서 · 접근성 · 기능 안내", fontWeight = FontWeight.Bold, fontSize = ui.bodySp, color = CA)
 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = CV) {
 ChipBtn(if (wakeOnly) "👂 호출어 대기 ON (${wakeWord})" else "🎙️ 상시 반응 모드", wakeOnly, CA) { setWakeOnly(ctx, !wakeOnly) }
 ChipBtn(if (ProJarvisAccessibilityService.inst != null) "🤖 접근성 제어 ON" else "⚙️ 접근성 권한 켜기", ProJarvisAccessibilityService.inst != null, CG) {
 runCatching { ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
 }
-ChipBtn("❓ 전체 기능 도움말", false, CW) { onClose(); showEmojiHelp = true }
+ChipBtn(":help: 기능 안내", false, CW) { onClose(); showEmojiHelp = true }
 }
 }
 }

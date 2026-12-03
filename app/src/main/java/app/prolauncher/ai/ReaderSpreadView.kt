@@ -573,7 +573,7 @@ onClose = { searchOpen = false }
             ) {
                 Column(Modifier.verticalScroll(rememberScrollState()).padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(Modifier.fillMaxWidth(), SB, CV) {
-                        Text("⚙️ 독서대 전용 설정", fontSize = (ui.subSp.value + 1.5f).sp, fontWeight = FontWeight.Bold, color = CW)
+                        Text(":settings: 독서대 설정", fontSize = (ui.subSp.value + 1.5f).sp, fontWeight = FontWeight.Bold, color = CW)
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = CV) { Text("❓도움말", fontSize = ui.subSp, color = CA, modifier = Modifier.clickable { showEmojiHelp = true }.padding(4.dp)); Text("✕ 닫기", fontSize = ui.subSp, fontWeight = FontWeight.SemiBold, color = CG, modifier = Modifier.clickable { cfgOpen = false }.padding(4.dp)) }
                     }
                     SettingsTabBar(listOf("📖 화면·글꼴", "🔊 TTS 낭독", "📁 폴더·백업"), rCfgTab) { rCfgTab = it }
@@ -2063,7 +2063,7 @@ if (!shelf && act != null && readerAiOpen && readerAiMode == 2) {
         }
         if (folderDialogOpen) {
             FolderManageDialog(
-                title = "📁 독서대 폴더 관리 및 백업",
+                title = ":folder: 독서대 폴더 · 백업",
                 folders = bCats,
                 selectedFolder = selCat,
                 ui = ui,

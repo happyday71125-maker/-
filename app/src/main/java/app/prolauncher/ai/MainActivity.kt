@@ -807,7 +807,7 @@ allApps.filter { it.packageName in pkgSet }
 }
 Column(Modifier.fillMaxWidth().heightIn(min = 92.dp, max = favMaxH).padding(horizontal = 4.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
   Row(Modifier.fillMaxWidth(), SB, CV) {
-Text(":folder: 홈 앱 폴더 · 앱서랍 ↑", fontSize = 11.sp, fontWeight = FontWeight.Medium, color = CM, modifier = Modifier.clickable { onSwipeUp() }.padding(vertical = 2.dp))
+Text(":folder: 홈 앱 폴더 · 앱 서랍 ↑", fontSize = 11.sp, fontWeight = FontWeight.Medium, color = CM, modifier = Modifier.clickable { onSwipeUp() }.padding(vertical = 2.dp))
 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = CV) {
 Text(when (appGapMode) { 0 -> "🫧 카드(넓게)"; 1 -> "🌿 텍스트(넓게)"; else -> "▫ 기본간격" }, fontSize = 11.sp, color = CG, modifier = Modifier.clickable { val ng = (appGapMode + 1) % 3; appGapMode = ng; homeCtx.getSharedPreferences("pl_ai_v2_prefs", 0).edit().putInt("home_app_gap_mode", ng).apply() }.padding(vertical = 2.dp))
 Text(when (appColMode) { 0 -> "◫ 좌·우(양끝)"; 1 -> "◫ 2열(균등)"; else -> "☰ 1열" }, fontSize = 11.sp, color = CA, modifier = Modifier.clickable { val nx = (appColMode + 1) % 3; appColMode = nx; homeCtx.getSharedPreferences("pl_ai_v2_prefs", 0).edit().putInt("home_app_col_mode", nx).apply() }.padding(vertical = 2.dp))

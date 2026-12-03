@@ -6,6 +6,7 @@ import android.os.VibrationEffect
 import android.os.Vibrator
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewGroup
 import android.webkit.JavascriptInterface
 import android.webkit.JsResult
 import android.webkit.WebChromeClient
@@ -93,8 +94,12 @@ class WebAppNativeBridge(private val ctx: Context) {
 
 private fun injectRuntimeGuardHtml(html: String): String {
  val guard = "<script>(function(){window.addEventListener('unhandledrejection',function(e){var r=e&&e.reason;console.error('UnhandledPromise: '+(r&&r.message?r.message:String(r)));});})();</script>"
- val idx = html.indexOf("<head>", ignoreCase = true)
- return if (idx >= 0) html.substring(0, idx + 6) + guard + html.substring(idx + 6) else guard + html
+ val headEnd = html.indexOf("</head>", ignoreCase = true)
+ if (headEnd >= 0) return html.substring(0, headEnd) + guard + html.substring(headEnd)
+ val bodyEnd = html.lastIndexOf("</body>", ignoreCase = true)
+ if (bodyEnd >= 0) return html.substring(0, bodyEnd) + guard + html.substring(bodyEnd)
+ val docTypeEnd = Regex("<!DOCTYPE[^>]*>", RegexOption.IGNORE_CASE).find(html)?.range?.last
+ return if (docTypeEnd != null) html.substring(0, docTypeEnd + 1) + guard + html.substring(docTypeEnd + 1) else html + guard
 }
 
 @SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
@@ -141,7 +146,8 @@ fun LiveWebAppRunner(htmlCode: String, reloadTick: Int, modifier: Modifier = Mod
  AndroidView(
   factory = { c -> WebView(c).apply {
    wvRef = this
-   setLayerType(View.LAYER_TYPE_HARDWARE, null)
+   layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+   setLayerType(View.LAYER_TYPE_NONE, null)
    isFocusable = true
    isFocusableInTouchMode = true
    setOnTouchListener { v, ev ->
@@ -251,7 +257,7 @@ fun PinnedWebAppRunnerOverlay(appId: Long, onClose: () -> Unit, onEditInStudio: 
    Text("${app?.icon?.ifBlank { ":globe:" } ?: ":globe:"} ${app?.title ?: "웹앱"}", fontSize = ui.titleSp, fontWeight = FontWeight.Bold, color = CW, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
    Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp), verticalAlignment = CV) {
     ChipBtn(":refresh: 새로고침", false, CW) { reloadTick++ }
-    ChipBtn(":wrench: 웹앱 스튜디오 편집", false, CA) {
+    ChipBtn(":wrench: 편집", false, CA) {
      ctx.getSharedPreferences("pl_ai_v4_custom", Context.MODE_PRIVATE).edit()
       .putLong("webapp_active_id_v1", appId)
       .putString("webapp_active_title_v1", app?.title ?: "웹앱")

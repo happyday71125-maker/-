@@ -93,7 +93,7 @@ fun WebAppShelfPanel(
      val isPin = p.id in pinnedIds
      Surface(color = if (p.id == curAppId) CG.copy(alpha = 0.16f) else CS2, shape = RoundedCornerShape(8.dp), border = BorderStroke(0.7.dp, if (p.id == curAppId) CG else CBDR), modifier = Modifier.fillMaxWidth().clickable { onOpen(p, true) }) {
       Row(Modifier.padding(horizontal = 10.dp, vertical = 7.dp), SB, CV) {
-       Column(Modifier.weight(1f)) { Text("${p.icon.ifBlank { "🌐" }} ${p.title}" + (if (isPin) " 📌" else ""), fontSize = ui.bodySp, fontWeight = FontWeight.SemiBold, color = CW, maxLines = 1, overflow = TextOverflow.Ellipsis); Text("📁${p.folder} · ${p.updatedAt} · ${p.htmlCode.length}자", fontSize = 10.sp, color = CM) }
+       Column(Modifier.weight(1f)) { Text("${p.icon.ifBlank { ":globe:" }} ${p.title}" + (if (isPin) " 📌" else ""), fontSize = ui.bodySp, fontWeight = FontWeight.SemiBold, color = CW, maxLines = 1, overflow = TextOverflow.Ellipsis); Text("📁${p.folder} · ${p.updatedAt} · ${p.htmlCode.length}자", fontSize = 10.sp, color = CM) }
        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = CV) {
         Text(if (isPin) "📌해제" else "📌홈고정", fontSize = 11.sp, color = if (isPin) CG else CW, fontWeight = FontWeight.Bold, modifier = Modifier.clickable { onTogglePin(p) })
         Text("💻편집", fontSize = 11.sp, color = CA, fontWeight = FontWeight.Bold, modifier = Modifier.clickable { onOpen(p, false) })
@@ -124,7 +124,7 @@ fun WebAppAiPane(
    ChipBtn("⚡부분패치(고속)", reqMode == "PATCH", CG) { onSetReqMode("PATCH"); runCatching { focusReq.requestFocus() } }
    ChipBtn("🔧전체코드 수정", reqMode == "MODIFY", CA) { onSetReqMode("MODIFY"); runCatching { focusReq.requestFocus() } }
    ChipBtn("✨새 웹앱 제작", reqMode == "NEW", CW) { onSetReqMode("NEW"); runCatching { focusReq.requestFocus() } }
-   ChipBtn(if (voiceCodingOn) "🔴보이스중지" else "🎙️보이스코딩", voiceCodingOn, if (voiceCodingOn) Color(0xFFEF4444) else CG) { onToggleVoice() }
+   ChipBtn(if (voiceCodingOn) ":rec: 보이스 중지" else ":mic: 보이스 코딩", voiceCodingOn, if (voiceCodingOn) Color(0xFFEF4444) else CG) { onToggleVoice() }
    ChipBtn("🗣️${vSendWord}", false, CA) { onOpenVoiceCfg() }
    ChipBtn("🪙${maxTok}·🧠${webCtx}", tokenOpen, CA) { onToggleTok() }
    if (aiAns.contains("<") && !aiBusy && !hasEndHtml) ChipBtn("➕끊긴코드 이어쓰기", false, CW) { onLaunch("CONTINUE", "") }
@@ -203,10 +203,10 @@ fun VoiceControlSettingsDialog(
  var waitSecDraft by remember { mutableStateOf(vWaitSec.toString()) }
  AlertDialog(
   onDismissRequest = onDismiss,
-  title = { Text(if (showWebAppOptions) "🗣️ 보이스코딩 · 음성 제어 설정" else "🎙️ 음성 인식 · 트리거 설정", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = CG) },
+  title = { Text(if (showWebAppOptions) ":mic: 보이스 코딩 · 음성 설정" else ":mic: 음성 제어 설정", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = CG) },
   text = {
    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-    Text("홈탭·AI채팅·웹앱 보이스코딩 전체 마이크에 공통 적용됩니다.", fontSize = ui.subSp, color = CM)
+    Text("홈 · AI 스튜디오 · 웹앱 스튜디오 전체 마이크에 공통 적용됩니다.", fontSize = ui.subSp, color = CM)
     WebHBar {
      ChipBtn("⏱️ ${vWaitSec}초 침묵 자동전송", !vTriggerMode, CG) { setVoiceTriggerMode(ctx, false); onMessage("⏱️ ${vWaitSec}초 침묵 자동전송 + '${vSendWord}' 즉시전송") }
      ChipBtn("🗣️ 단어('${vSendWord}')로만 전송", vTriggerMode, CA) { setVoiceTriggerMode(ctx, true); onMessage("🗣️ '${vSendWord}' 말할 때만 전송 (침묵해도 이어듣기)") }

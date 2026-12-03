@@ -189,7 +189,7 @@ val vStart: () -> Unit = { vCb = latestSendChat; if (ctx.checkSelfPermission("an
   if (blkOn) { Surface(color = Color.Black, modifier = Modifier.fillMaxSize().clickable { blkOn = false }) { Column(Modifier.fillMaxSize(), Arrangement.Center, Alignment.CenterHorizontally) { Text("🌙 암전 대화모드 (터치시 화면 켜짐) · " + vSt, fontSize = ui.bodySp, color = Color(0xFF6B7280)) } } } else Column(Modifier.fillMaxSize().padding(horizontal = ui.hPad, vertical = ui.vPad)) {
 Row(FMW, SB, CV) {
 Column(Modifier.weight(1f)) {
-Text(if (mode == "AI") "🦙 온디바이스 GGUF AI 스튜디오" else "메모장 (${notes.size}건 · ★중요 ${notes.count { SMC.isImportant(it) }}건)", fontSize = ui.titleSp, fontWeight = FontWeight.Bold, color = CW)
+Text(if (mode == "AI") ":ai: AI 스튜디오" else ":note: 메모장 (${notes.size}건 · :star:중요 ${notes.count { SMC.isImportant(it) }}건)", fontSize = ui.titleSp, fontWeight = FontWeight.Bold, color = CW)
 Text(aiMsg, fontSize = ui.subSp, color = CG)
 }
 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -611,7 +611,7 @@ else ai.askRag(q, notes, books, cfg.ragIncludeBooks)
 }
 if (memoFolderDlgOpen) {
 FolderManageDialog(
-title = "📁 메모장 폴더 관리 및 백업",
+title = ":folder: 메모장 폴더 · 백업",
 folders = cats,
 selectedFolder = selTab,
 ui = ui,
@@ -647,7 +647,7 @@ VoiceControlSettingsDialog(ctx = ctx, ui = ui, showWebAppOptions = false, onMess
 }
 if (aiFolderDlgOpen) {
 FolderManageDialog(
-title = "📁 AI 대화 폴더 관리 및 백업",
+title = ":folder: AI 스튜디오 폴더 · 백업",
 folders = aiFolders,
 selectedFolder = aiShelfFilter,
 ui = ui,

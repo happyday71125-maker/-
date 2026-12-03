@@ -431,10 +431,10 @@ Text("RAM ${ramPct}%", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color
 }
 Row(verticalAlignment = CV, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
 Surface(color = CS, shape = RoundedCornerShape(10.dp), border = BorderStroke(0.8.dp, CBDR), modifier = Modifier.clickable { val py = ScheduleBriefingManager.buildVoiceBriefingPayload(allNotes.ifEmpty { importantNotes }); JarvisRuntime.status = py.visualSummary; speakOneShot(ctx, py.spokenScript) }) {
-Text("🔊", fontSize = 14.sp, color = CG, modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp))
+Row(Modifier.padding(horizontal = 8.dp, vertical = 7.dp)) { VIcon(ProIcons.Speaker, CG, 15.dp) }
 }
 Surface(color = CS, shape = RoundedCornerShape(10.dp), border = BorderStroke(0.8.dp, CBDR), modifier = Modifier.clickable { onSettings() }) {
-Text("⚙️", fontSize = 14.sp, color = CW, modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp))
+Row(Modifier.padding(horizontal = 8.dp, vertical = 7.dp)) { VIcon(ProIcons.Settings, CW, 15.dp) }
 }
 }
 }
@@ -807,7 +807,7 @@ allApps.filter { it.packageName in pkgSet }
 }
 Column(Modifier.fillMaxWidth().heightIn(min = 92.dp, max = favMaxH).padding(horizontal = 4.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
   Row(Modifier.fillMaxWidth(), SB, CV) {
-Text("📁 홈 앱 폴더 · 앱서랍 ↑", fontSize = 11.sp, fontWeight = FontWeight.Medium, color = CM, modifier = Modifier.clickable { onSwipeUp() }.padding(vertical = 2.dp))
+Text(":folder: 홈 앱 폴더 · 앱서랍 ↑", fontSize = 11.sp, fontWeight = FontWeight.Medium, color = CM, modifier = Modifier.clickable { onSwipeUp() }.padding(vertical = 2.dp))
 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = CV) {
 Text(when (appGapMode) { 0 -> "🫧 카드(넓게)"; 1 -> "🌿 텍스트(넓게)"; else -> "▫ 기본간격" }, fontSize = 11.sp, color = CG, modifier = Modifier.clickable { val ng = (appGapMode + 1) % 3; appGapMode = ng; homeCtx.getSharedPreferences("pl_ai_v2_prefs", 0).edit().putInt("home_app_gap_mode", ng).apply() }.padding(vertical = 2.dp))
 Text(when (appColMode) { 0 -> "◫ 좌·우(양끝)"; 1 -> "◫ 2열(균등)"; else -> "☰ 1열" }, fontSize = 11.sp, color = CA, modifier = Modifier.clickable { val nx = (appColMode + 1) % 3; appColMode = nx; homeCtx.getSharedPreferences("pl_ai_v2_prefs", 0).edit().putInt("home_app_col_mode", nx).apply() }.padding(vertical = 2.dp))
@@ -844,7 +844,29 @@ rightApps.forEach { a -> HomeAppTileItem(a, appGapMode, ui.subSp, appColMode == 
 }
 }
 }
-Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) { Surface(color = CS, shape = RoundedCornerShape(50), border = BorderStroke(0.8.dp, CBDR), modifier = Modifier.fillMaxWidth()) { Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = CV) { Text("✍️", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = CW, modifier = Modifier.clickable { onLeftWriter() }.padding(horizontal = 8.dp, vertical = 4.dp)); Text("📖", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = CM, modifier = Modifier.clickable { onLeftReader() }.padding(horizontal = 8.dp, vertical = 4.dp)); Text("🔼앱서랍", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = CW, modifier = Modifier.clickable { onSwipeUp() }.padding(horizontal = 6.dp, vertical = 4.dp)); Text("🔽웹앱", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = CG, modifier = Modifier.clickable { onSwipeDown() }.padding(horizontal = 6.dp, vertical = 4.dp)); Text("📝", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = CG, modifier = Modifier.clickable { onRightNotes() }.padding(horizontal = 8.dp, vertical = 4.dp)); Text("🦙", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = CA, modifier = Modifier.clickable { onRightAi() }.padding(horizontal = 8.dp, vertical = 4.dp)) } } }
+Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+ Surface(color = CS, shape = RoundedCornerShape(50), border = BorderStroke(0.8.dp, CBDR), modifier = Modifier.fillMaxWidth()) {
+  Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 6.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = CV) {
+   listOf(
+    Triple(ProIcons.Edit, "마크다운", CW to onLeftWriter),
+    Triple(ProIcons.Book, "독서대", CM to onLeftReader),
+    Triple(ProIcons.Apps, "앱 서랍", CW to onSwipeUp),
+    Triple(ProIcons.Globe, "웹앱", CG to onSwipeDown),
+    Triple(ProIcons.Note, "메모장", CG to onRightNotes),
+    Triple(ProIcons.Sparkle, "AI", CA to onRightAi)
+   ).forEach { (ic, lb, pair) ->
+    Row(
+     modifier = Modifier.clickable { pair.second() }.padding(horizontal = 5.dp, vertical = 4.dp),
+     verticalAlignment = CV,
+     horizontalArrangement = Arrangement.spacedBy(3.dp)
+    ) {
+     VIcon(ic, pair.first, 13.dp)
+     Text(lb, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold, color = pair.first, maxLines = 1, softWrap = false)
+    }
+   }
+  }
+ }
+}
 }
 }
  

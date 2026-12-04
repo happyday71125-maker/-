@@ -48,7 +48,7 @@ fun WebAppStudioView(onClose: () -> Unit, onSaveToMemo: (String) -> Unit) {
  var prevCodeBackup by remember { mutableStateOf<String?>(null) }
  var lastGenMode by remember { mutableStateOf("MODIFY") }; var lastUserReq by remember { mutableStateOf("") }; var patchFailed by remember { mutableStateOf(false) }
  var lastJsErr by remember { mutableStateOf("") }
- var voiceCodingOn by remember { mutableStateOf(false) }; var voiceDlgOpen by remember { mutableStateOf(false) }
+ var voiceCodingOn by remember { mutableStateOf(false) }; var voiceDlgOpen by remember { mutableStateOf(false) }; var deleteTargetApp by remember { mutableStateOf<WebAppProject?>(null) }
  SideEffect { loadVoiceWaitSec(ctx) }
  var statusMsg by remember { mutableStateOf(":globe: 웹앱 스튜디오 · HTML5/WebGL GPU 실행 & AI 코딩") }
 
@@ -270,6 +270,7 @@ DisposableEffect(Unit) { onDispose { if (voiceCodingOn) stopOneShotDictation() }
     ChipBtn("${curIcon} 아이콘", iconPickerOpen, CA) { iconPickerOpen = !iconPickerOpen }
     ChipBtn("📂 보관함(${projects.size})", shelfOpen, CA) { shelfOpen = !shelfOpen }
     ChipBtn("💾 저장", false, CG) { saveApp() }
+    ChipBtn(":trash: 삭제", false, Color(0xFFEF4444)) { val curProj = projects.find { it.id == curAppId }; if (curProj != null) deleteTargetApp = curProj else statusMsg = "삭제할 저장된 웹앱이 없습니다." }
     if (prevCodeBackup != null) ChipBtn("↩️ 되돌리기", false, CA) { undoAiCode() }
     ChipBtn("🔄 새로고침", false, CW) { lastJsErr = ""; reloadTick++ }
     ChipBtn("◫ 분할AI", aiMode == 1, CG) { aiMode = if (aiMode == 1) 0 else 1 }
@@ -294,7 +295,7 @@ DisposableEffect(Unit) { onDispose { if (voiceCodingOn) stopOneShotDictation() }
      ChipBtn("🔤${codeFontSp}", false, CW) { codeFontSp = if (codeFontSp >= 20) 12 else codeFontSp + 2; sp.edit().putInt("webapp_code_font_v1", codeFontSp).apply() }
     }
    }
-   if (shelfOpen) WebAppShelfPanel(projects, folders, curAppId, pinnedIds, ui, { nf -> if (!folders.contains(nf)) { folders = folders + nf; saveWebAppFolders(ctx, folders); curFolder = nf } }, ::openApp, { p -> val np = toggleWebAppPinnedHome(ctx, p.id, p.title, p.icon); pinnedIds = if (np) pinnedIds + p.id else pinnedIds - p.id; statusMsg = if (np) "📌 『${p.icon} ${p.title}』 홈 화면 고정 완료!" else "📌 『${p.title}』 홈 고정 해제됨" }) { did -> if (isWebAppPinnedHome(ctx, did)) toggleWebAppPinnedHome(ctx, did, ""); pinnedIds = pinnedIds - did; projects = projects.filterNot { it.id == did }.also { saveWebApps(ctx, it) }; packageChangeTick++; if (curAppId == did) projects.firstOrNull()?.let { openApp(it, true) } }
+   if (shelfOpen) WebAppShelfPanel(projects, folders, curAppId, pinnedIds, ui, { nf -> if (!folders.contains(nf)) { folders = folders + nf; saveWebAppFolders(ctx, folders); curFolder = nf } }, ::openApp, { p -> val np = toggleWebAppPinnedHome(ctx, p.id, p.title, p.icon); pinnedIds = if (np) pinnedIds + p.id else pinnedIds - p.id; statusMsg = if (np) "📌 『${p.icon} ${p.title}』 홈 화면 고정 완료!" else "📌 『${p.title}』 홈 고정 해제됨" }) { did -> projects.find { it.id == did }?.let { deleteTargetApp = it } }
    val codeField: @Composable (Modifier) -> Unit = { m -> Surface(color = CS, shape = RoundedCornerShape(10.dp), border = BorderStroke(0.8.dp, CBDR), modifier = m) { OutlinedTextField(value = codeTfv, onValueChange = { codeTfv = it; sp.edit().putString("webapp_active_code_v1", it.text).apply() }, textStyle = TextStyle(fontSize = codeFontSp.sp, lineHeight = (codeFontSp * 1.4f).sp, fontFamily = FontFamily.Monospace, color = CW), modifier = Modifier.fillMaxSize()) } }
    val webField: @Composable (Modifier) -> Unit = { m ->
 Surface(color = CS, shape = RoundedCornerShape(10.dp), border = BorderStroke(0.9.dp, if (lastJsErr.isNotBlank()) Color(0xFFEF4444) else CG.copy(alpha = 0.6f)), modifier = m) {
@@ -360,6 +361,7 @@ LiveWebAppRunner(codeTfv.text, reloadTick, Modifier.weight(1f).fillMaxWidth()) {
     }
    }
   }
+  if (deleteTargetApp != null) { val tgt = deleteTargetApp!!; AlertDialog(onDismissRequest = { deleteTargetApp = null }, title = { Text(":trash: 웹앱 삭제", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Color(0xFFEF4444)) }, text = { Text("『${tgt.title}』 웹앱을 삭제할까요?\n홈 화면 바로가기 고정도 함께 해제됩니다.", fontSize = ui.bodySp, color = CW) }, confirmButton = { Button(onClick = { val did = tgt.id; if (isWebAppPinnedHome(ctx, did)) toggleWebAppPinnedHome(ctx, did, tgt.title, tgt.icon); pinnedIds = pinnedIds - did; val remaining = projects.filterNot { it.id == did }; projects = remaining; saveWebApps(ctx, remaining); packageChangeTick++; if (curAppId == did) { val next = remaining.firstOrNull(); if (next != null) openApp(next, true) else { curAppId = System.currentTimeMillis(); titleTfv = TextFieldValue("새 웹앱", TextRange(4)); setCode(STARTER_HTML); reloadTick++ } }; statusMsg = ":trash: 『${tgt.title}』 웹앱이 삭제되었습니다."; deleteTargetApp = null }, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFEF4444), contentColor = Color.White)) { Text("삭제") } }, dismissButton = { TextButton(onClick = { deleteTargetApp = null }) { Text("취소") } }) }
 if (voiceDlgOpen) {
  VoiceControlSettingsDialog(ctx = ctx, ui = ui, showWebAppOptions = true, onMessage = { statusMsg = it }, onDismiss = { voiceDlgOpen = false })
 }

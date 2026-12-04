@@ -334,6 +334,21 @@ Text("📏 기본 최대 출력: ${aiCfg.maxTok}t", fontSize = ui.subSp, fontWei
 OutlinedTextField(value = tokDraft, onValueChange = { tokDraft = it.filter { c -> c.isDigit() }.take(5) }, singleLine = true, modifier = Modifier.weight(1f))
 ChipBtn("출력적용", true, CA) { tokDraft.toIntOrNull()?.let { v -> val nv = v.coerceIn(256, 8192); val u = aiCfg.copy(maxTok = nv, ctxSize = maxOf(aiCfg.ctxSize, nv + 512)); onUpdate(u); saveAiCfg(ctx, u); testReport = "📏 기본 최대 출력 ${nv} 토큰 저장됨" } }
 }
+Box(Modifier.fillMaxWidth().height(0.8.dp).background(CBDR))
+var thinkTokDraft by remember(thinkMaxTok) { mutableStateOf(thinkMaxTok.toString()) }
+Row(Modifier.fillMaxWidth(), SB, CV) {
+ Text(":ai: 추론 모드 허용 토큰: ${thinkMaxTok}t", fontSize = ui.subSp, fontWeight = FontWeight.Bold, color = CG)
+ ChipBtn(if (thinkOn) "🧠 추론 ON" else "⚡ 직답 OFF", thinkOn, if (thinkOn) CG else CM) { setThinkOn(ctx, !thinkOn); testReport = if (thinkOn) "🧠 심층 추론 모드 켜짐 (허용 ${thinkMaxTok}토큰)" else "⚡ 초고속 직답 모드" }
+}
+Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = CV) {
+ listOf(512 to "⚡512(빠른추론)", 1024 to "⭐1,024(표준추천)", 2048 to "🧠2,048(심층분석)", 4096 to "💻4,096(고급코딩)", 8192 to "👑8,192(최대심층)").forEach { (tv, lb) ->
+  ChipBtn(lb, thinkMaxTok == tv, if (tv == 1024 || tv == 2048) CG else CA) { val nv = setThinkMaxTok(ctx, tv); val u = aiCfg.copy(ctxSize = maxOf(aiCfg.ctxSize, nv + 512)); onUpdate(u); saveAiCfg(ctx, u); testReport = "🧠 추론 모드 허용 토큰: ${nv} 적용됨" }
+ }
+}
+Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = CV) {
+ OutlinedTextField(value = thinkTokDraft, onValueChange = { thinkTokDraft = it.filter { c -> c.isDigit() }.take(5) }, label = { Text("추론 토큰 직접입력 (256~16384)") }, singleLine = true, modifier = Modifier.weight(1f))
+ ChipBtn("추론적용", true, CG) { thinkTokDraft.toIntOrNull()?.let { v -> val nv = setThinkMaxTok(ctx, v); val u = aiCfg.copy(ctxSize = maxOf(aiCfg.ctxSize, nv + 512)); onUpdate(u); saveAiCfg(ctx, u); testReport = "🧠 추론 모드 허용 토큰 ${nv} 저장됨" } }
+}
 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = CV) {
 listOf(15 to "🧹15분 유휴해제", 30 to "🧹30분 유휴해제(추천)", 60 to "🧹1시간 해제", 0 to "📌RAM 상시고정").forEach { (im, lb) ->
 ChipBtn(lb, aiCfg.idleMin == im, if (im == 30) CG else CW) { val u = aiCfg.copy(idleMin = im); onUpdate(u); saveAiCfg(ctx, u); testReport = if (im == 0) "📌 모델 RAM 상시고정 모드" else "🧹 ${im}분 미사용 시 모델 RAM 자동 반환" }

@@ -1,6 +1,14 @@
 package app.prolauncher.ai
 import android.annotation.SuppressLint
 import android.content.Context
+import android.app.Activity
+import android.content.Intent
+import android.net.Uri
+import android.webkit.JsPromptResult
+import android.webkit.ValueCallback
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material3.OutlinedTextField
 import android.os.Build
 import android.os.VibrationEffect
 import android.os.Vibrator
@@ -111,11 +119,32 @@ fun LiveWebAppRunner(htmlCode: String, reloadTick: Int, modifier: Modifier = Mod
  var jsDialogMsg by remember { mutableStateOf<String?>(null) }
  var jsDialogConfirm by remember { mutableStateOf(false) }
  var jsPendingRes by remember { mutableStateOf<JsResult?>(null) }
+var jsPromptMsg by remember { mutableStateOf<String?>(null) }
+var jsPromptInput by remember { mutableStateOf("") }
+var jsPromptPending by remember { mutableStateOf<JsPromptResult?>(null) }
+var pendingFileCb by remember { mutableStateOf<ValueCallback<Array<Uri>>?>(null) }
  val errCb by rememberUpdatedState(onJsError)
+  val fileChooserLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
+    val cb = pendingFileCb
+    pendingFileCb = null
+    if (cb == null) return@rememberLauncherForActivityResult
+    val uris: Array<Uri>? = if (res.resultCode == Activity.RESULT_OK) {
+      val d = res.data
+      val clip = d?.clipData
+      when {
+        clip != null && clip.itemCount > 0 -> Array(clip.itemCount) { i -> clip.getItemAt(i).uri }
+        d?.data != null -> arrayOf(d.data!!)
+        else -> null
+      }
+    } else null
+    runCatching { cb.onReceiveValue(uris) }
+  }
 
  DisposableEffect(Unit) {
   onDispose {
    jsPendingRes?.cancel(); jsPendingRes = null
+      jsPromptPending?.cancel(); jsPromptPending = null
+      runCatching { pendingFileCb?.onReceiveValue(null) }; pendingFileCb = null
    wvRef?.let { w ->
     runCatching {
      w.stopLoading()
@@ -142,6 +171,24 @@ fun LiveWebAppRunner(htmlCode: String, reloadTick: Int, modifier: Modifier = Mod
    } else null
   )
  }
+  if (jsPromptMsg != null) {
+    AlertDialog(
+      onDismissRequest = { jsPromptPending?.cancel(); jsPromptPending = null; jsPromptMsg = null },
+      title = { Text(":globe: 웹앱 입력", fontWeight = FontWeight.Bold, color = CG) },
+      text = {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+          Text(jsPromptMsg ?: "", color = CW)
+          OutlinedTextField(value = jsPromptInput, onValueChange = { jsPromptInput = it }, singleLine = false, maxLines = 4, modifier = Modifier.fillMaxWidth())
+        }
+      },
+      confirmButton = {
+        Button(onClick = { jsPromptPending?.confirm(jsPromptInput); jsPromptPending = null; jsPromptMsg = null }) { Text("확인") }
+      },
+      dismissButton = {
+        TextButton(onClick = { jsPromptPending?.cancel(); jsPromptPending = null; jsPromptMsg = null }) { Text("취소") }
+      }
+    )
+  }
 
  AndroidView(
   factory = { c -> WebView(c).apply {
@@ -161,7 +208,7 @@ fun LiveWebAppRunner(htmlCode: String, reloadTick: Int, modifier: Modifier = Mod
     domStorageEnabled = true
     mediaPlaybackRequiresUserGesture = false
     allowFileAccess = false
-    allowContentAccess = false
+    allowContentAccess = true
     useWideViewPort = true
     loadWithOverviewMode = true
     builtInZoomControls = false
@@ -187,6 +234,30 @@ fun LiveWebAppRunner(htmlCode: String, reloadTick: Int, modifier: Modifier = Mod
      jsPendingRes = result; jsDialogConfirm = true; jsDialogMsg = message.orEmpty()
      return true
     }
+      override fun onJsPrompt(view: WebView?, url: String?, message: String?, defaultValue: String?, result: JsPromptResult?): Boolean {
+        jsPromptPending?.cancel()
+        jsPromptPending = result; jsPromptMsg = message.orEmpty(); jsPromptInput = defaultValue.orEmpty()
+        return true
+      }
+      override fun onShowFileChooser(webView: WebView?, filePathCallback: ValueCallback<Array<Uri>>?, fileChooserParams: FileChooserParams?): Boolean {
+        runCatching { pendingFileCb?.onReceiveValue(null) }
+        pendingFileCb = filePathCallback
+        return runCatching {
+          val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "*/*"
+            if (fileChooserParams?.mode == FileChooserParams.MODE_OPEN_MULTIPLE) {
+              putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+            }
+          }
+          fileChooserLauncher.launch(intent)
+          true
+        }.getOrElse {
+          runCatching { pendingFileCb?.onReceiveValue(null) }
+          pendingFileCb = null
+          false
+        }
+      }
    }
    webViewClient = WebViewClient()
   } },

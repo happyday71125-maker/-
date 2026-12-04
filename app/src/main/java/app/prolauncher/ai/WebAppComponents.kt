@@ -97,7 +97,7 @@ fun WebAppShelfPanel(
        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = CV) {
         Text(if (isPin) "📌해제" else "📌홈고정", fontSize = 11.sp, color = if (isPin) CG else CW, fontWeight = FontWeight.Bold, modifier = Modifier.clickable { onTogglePin(p) })
         Text("💻편집", fontSize = 11.sp, color = CA, fontWeight = FontWeight.Bold, modifier = Modifier.clickable { onOpen(p, false) })
-        if (projects.size > 1) Text("🗑️", fontSize = 13.sp, color = Color(0xFFEF4444), modifier = Modifier.clickable { onDelete(p.id) })
+      Text(":trash: 삭제", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFFEF4444), modifier = Modifier.clickable { onDelete(p.id) })
        }
       }
      }

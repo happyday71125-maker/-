@@ -255,31 +255,49 @@ DisposableEffect(Unit) { onDispose { if (voiceCodingOn) stopOneShotDictation() }
    }
    if (tokenOpen) WebAppTokenCard(maxTok, webCtx, syncGlobalCtx, ui, ::setTokP, ::setCtxP, ::toggleSyncGlobal) { tokenOpen = false }
    val curPinned = curAppId in pinnedIds
-   WebHBar {
-    ChipBtn("▶️ 앱사용", viewMode == 1, CG) { setModeP(1) }
-    ChipBtn("💻 코드편집", viewMode == 0, CW) { setModeP(0) }
-    ChipBtn("◫ 동시보기", viewMode == 2, CA) { setModeP(2) }
-    ChipBtn(if (voiceCodingOn) ":rec: 보이스 코딩 중" else ":mic: 보이스 코딩", voiceCodingOn, if (voiceCodingOn) Color(0xFFEF4444) else CG) { toggleVoiceCoding() }
-    ChipBtn("🔧 AI 수정요청", aiMode != 0 && aiReqMode == "MODIFY", CG) { aiReqMode = "MODIFY"; if (aiMode == 0) aiMode = 1; floatMin = false; statusMsg = "🔧 아래 AI 입력창에 원하는 코드 수정사항을 적어주세요." }
-    ChipBtn(if (curPinned) "📌 홈고정됨" else "📌 홈고정", curPinned, if (curPinned) CG else CA) {
-     saveApp()
-     val nowPin = toggleWebAppPinnedHome(ctx, curAppId, titleTfv.text.trim().ifEmpty { "내 웹앱" }, curIcon)
-     pinnedIds = projects.filter { isWebAppPinnedHome(ctx, it.id) }.map { it.id }.toSet() + (if (nowPin) setOf(curAppId) else emptySet())
-     statusMsg = if (nowPin) "📌 홈 화면 바로가기에 고정됨! 홈에서 탭하면 즉시 실행됩니다." else "📌 홈 화면 바로가기 고정이 해제되었습니다."
+WebHBar {
+    LayoutOrderManager.webToolbar.forEach { wk ->
+     when (wk) {
+      "MODES" -> {
+       ChipBtn("▶️ 앱사용", viewMode == 1, CG) { setModeP(1) }
+       ChipBtn("💻 코드편집", viewMode == 0, CW) { setModeP(0) }
+       ChipBtn("◫ 동시보기", viewMode == 2, CA) { setModeP(2) }
+      }
+      "VOICE" -> ChipBtn(if (voiceCodingOn) ":rec: 보이스 코딩 중" else ":mic: 보이스 코딩", voiceCodingOn, if (voiceCodingOn) Color(0xFFEF4444) else CG) { toggleVoiceCoding() }
+      "AI_EDIT" -> ChipBtn("🔧 AI 수정요청", aiMode != 0 && aiReqMode == "MODIFY", CG) { aiReqMode = "MODIFY"; if (aiMode == 0) aiMode = 1; floatMin = false; statusMsg = "🔧 아래 AI 입력창에 원하는 코드 수정사항을 적어주세요." }
+      "PIN" -> ChipBtn(if (curPinned) "📌 홈고정됨" else "📌 홈고정", curPinned, if (curPinned) CG else CA) {
+       saveApp()
+       val nowPin = toggleWebAppPinnedHome(ctx, curAppId, titleTfv.text.trim().ifEmpty { "내 웹앱" }, curIcon)
+       pinnedIds = projects.filter { isWebAppPinnedHome(ctx, it.id) }.map { it.id }.toSet() + (if (nowPin) setOf(curAppId) else emptySet())
+       statusMsg = if (nowPin) "📌 홈 화면 바로가기에 고정됨! 홈에서 탭하면 즉시 실행됩니다." else "📌 홈 화면 바로가기 고정이 해제되었습니다."
+      }
+      "SHELF" -> {
+       ChipBtn("${curIcon} 아이콘", iconPickerOpen, CA) { iconPickerOpen = !iconPickerOpen }
+       ChipBtn("📂 보관함(${projects.size})", shelfOpen, CA) { shelfOpen = !shelfOpen }
+      }
+      "SAVE_DEL" -> {
+       ChipBtn("💾 저장", false, CG) { saveApp() }
+       ChipBtn(":trash: 삭제", false, Color(0xFFEF4444)) {
+        val curProj = projects.find { it.id == curAppId }
+        if (curProj != null) deleteTargetApp = curProj
+        else statusMsg = "삭제할 저장된 웹앱이 없습니다."
+       }
+       if (prevCodeBackup != null) ChipBtn("↩️ 되돌리기", false, CA) { undoAiCode() }
+       ChipBtn("🔄 새로고침", false, CW) { lastJsErr = ""; reloadTick++ }
+      }
+      "AI_WIN" -> {
+       ChipBtn("◫ 분할AI", aiMode == 1, CG) { aiMode = if (aiMode == 1) 0 else 1 }
+       ChipBtn("🪟 플로팅AI", aiMode == 2, CA) { aiMode = if (aiMode == 2) 0 else 2; floatMin = false }
+      }
+      else -> {
+       ChipBtn("➕ 새웹앱", false, CW) { saveApp(); curAppId = System.currentTimeMillis(); titleTfv = TextFieldValue("새 웹앱", TextRange(4)); setCode(STARTER_HTML); pendingAiHtml = null; prevCodeBackup = null; aiReqMode = "NEW"; reloadTick++; setModeP(2); if (aiMode == 0) aiMode = 1; statusMsg = "✨ 새로 만들 웹앱 설명을 입력창에 적고 [제작요청 ↑]을 눌러주세요." }
+       ChipBtn("📥 .html열기", false, CW) { htmlImport.launch(arrayOf("text/html", "text/*", "*/*")) }
+       ChipBtn("⬇️ .html저장", false, CG) { htmlExport.launch((titleTfv.text.trim().ifEmpty { "webapp" }) + ".html") }
+       ChipBtn("📤 메모보관", false, CM) { onSaveToMemo("🌐 [웹앱: ${titleTfv.text.trim()}]\n```html\n${codeTfv.text.take(1500)}\n```"); statusMsg = "✅ 메모 탭에 저장됨" }
+      }
+     }
     }
-    ChipBtn("${curIcon} 아이콘", iconPickerOpen, CA) { iconPickerOpen = !iconPickerOpen }
-    ChipBtn("📂 보관함(${projects.size})", shelfOpen, CA) { shelfOpen = !shelfOpen }
-    ChipBtn("💾 저장", false, CG) { saveApp() }
-    ChipBtn(":trash: 삭제", false, Color(0xFFEF4444)) { val curProj = projects.find { it.id == curAppId }; if (curProj != null) deleteTargetApp = curProj else statusMsg = "삭제할 저장된 웹앱이 없습니다." }
-    if (prevCodeBackup != null) ChipBtn("↩️ 되돌리기", false, CA) { undoAiCode() }
-    ChipBtn("🔄 새로고침", false, CW) { lastJsErr = ""; reloadTick++ }
-    ChipBtn("◫ 분할AI", aiMode == 1, CG) { aiMode = if (aiMode == 1) 0 else 1 }
-    ChipBtn("🪟 플로팅AI", aiMode == 2, CA) { aiMode = if (aiMode == 2) 0 else 2; floatMin = false }
-    ChipBtn("➕ 새웹앱", false, CW) { saveApp(); curAppId = System.currentTimeMillis(); titleTfv = TextFieldValue("새 웹앱", TextRange(4)); setCode(STARTER_HTML); pendingAiHtml = null; prevCodeBackup = null; aiReqMode = "NEW"; reloadTick++; setModeP(2); if (aiMode == 0) aiMode = 1; statusMsg = "✨ 새로 만들 웹앱 설명을 입력창에 적고 [제작요청 ↑]을 눌러주세요." }
-    ChipBtn("📥 .html열기", false, CW) { htmlImport.launch(arrayOf("text/html", "text/*", "*/*")) }
-    ChipBtn("⬇️ .html저장", false, CG) { htmlExport.launch((titleTfv.text.trim().ifEmpty { "webapp" }) + ".html") }
-    ChipBtn("📤 메모보관", false, CM) { onSaveToMemo("🌐 [웹앱: ${titleTfv.text.trim()}]\n```html\n${codeTfv.text.take(1500)}\n```"); statusMsg = "✅ 메모 탭에 저장됨" }
-   }
+}
    if (iconPickerOpen) Surface(color = CS, shape = RoundedCornerShape(10.dp), border = BorderStroke(0.9.dp, CA.copy(alpha = 0.7f)), modifier = Modifier.fillMaxWidth()) {
     WebHBar {
      Text("대표 아이콘:", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = CA, modifier = Modifier.padding(start = 6.dp))

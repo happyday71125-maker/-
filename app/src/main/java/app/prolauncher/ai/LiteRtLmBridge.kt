@@ -148,7 +148,7 @@ object LiteRtLmBridge {
   lastModelUseMs = System.currentTimeMillis(); llmMutex.lock()
   try {
    return withContext(singleDisp) {
-    val effCtx = maxOf(ctxSize, maxTok + 512).coerceIn(1024, 32768); val effMax = maxTok.coerceIn(256, 8192)
+    val effMax = (if (thinkOn) thinkMaxTok else maxTok).coerceIn(256, 16384); val effCtx = maxOf(ctxSize, effMax + 512).coerceIn(1024, 32768)
     val (eng, usedBe) = ensureEngineLocked(f, effCtx); if (eng == null) return@withContext null
     val hasRag = sysP.contains("\n\n[참고")
     val baseSys = (if (hasRag) sysP.substringBefore("\n\n[참고") else sysP).trim().take(420)

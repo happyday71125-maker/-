@@ -438,7 +438,7 @@ Row(Modifier.padding(horizontal = 8.dp, vertical = 7.dp)) { VIcon(ProIcons.Setti
 }
 }
 }
-Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+val renderJarvisCard: @Composable () -> Unit = {
 Surface(
     color = CS,
     shape = RoundedCornerShape(16.dp),
@@ -773,7 +773,9 @@ Surface(
         }
     }
 }
-if (!isDefHome) {
+                  }
+                 val renderDefHome: @Composable () -> Unit = {
+                     if (!isDefHome) {
 val hRepo = remember(homeCtx) { LauncherRepository(homeCtx) }
 val isPoco = remember { hRepo.isXiaomiOrPocoDevice() }
 Surface(color = CG.copy(alpha = 0.14f), shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
@@ -795,9 +797,12 @@ ChipBtn("③ 기본 런처 선택", false, CW) { hRepo.openSystemDefaultAppsSett
 }
 }
 }
-Surface(color = CS, shape = RoundedCornerShape(16.dp), border = BorderStroke(0.8.dp, CBDR), modifier = Modifier.fillMaxWidth().clickable { onRightNotes() }) { Column(Modifier.padding(ui.cardPad), verticalArrangement = Arrangement.spacedBy(4.dp)) { Row(Modifier.fillMaxWidth(), SB, CV) { Text("📌 중요 메모 (${importantNotes.size})", fontSize = (ui.subSp.value + 1).sp, fontWeight = FontWeight.Bold, color = CA); Text("→", fontSize = ui.subSp, color = CM) }; if (importantNotes.isEmpty()) { Text("메모에서 ★ 중요 표시를 켜면 홈 화면에서 바로 확인됩니다.", fontSize = (ui.subSp.value + 1).sp, color = CD) } else importantNotes.forEach { n -> val cat = SmartMemoClassifier.categoryOf(n, memoCats); Column(Modifier.fillMaxWidth().padding(vertical = 2.dp)) { val ls = n.content.lines().filter { !it.trim().startsWith("#") && it.isNotBlank() }; ls.take(3).forEachIndexed { idx, ln -> val tr = ln.trimStart(); val isChk = tr.startsWith("☐") || tr.startsWith("☑"); val done = tr.startsWith("☑"); val origIdx = n.content.lines().indexOf(ln).coerceAtLeast(idx); Row(Modifier.fillMaxWidth().clickable { if (isChk) onToggleCheck(n.id, origIdx) else onRightNotes() }.padding(vertical = 1.dp), verticalAlignment = CV) { if (idx == 0) Text("[$cat] ", fontSize = ui.subSp, fontWeight = FontWeight.Bold, color = CG); Text(ln, fontSize = (ui.subSp.value + 1).sp, color = if (done) CD else CW, textDecoration = if (done) TextDecoration.LineThrough else null, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f)) } } } } } }
+                  }
+                 val renderMemoCard: @Composable () -> Unit = {
+                     Surface(color = CS, shape = RoundedCornerShape(16.dp), border = BorderStroke(0.8.dp, CBDR), modifier = Modifier.fillMaxWidth().clickable { onRightNotes() }) { Column(Modifier.padding(ui.cardPad), verticalArrangement = Arrangement.spacedBy(4.dp)) { Row(Modifier.fillMaxWidth(), SB, CV) { Text("📌 중요 메모 (${importantNotes.size})", fontSize = (ui.subSp.value + 1).sp, fontWeight = FontWeight.Bold, color = CA); Text("→", fontSize = ui.subSp, color = CM) }; if (importantNotes.isEmpty()) { Text("메모에서 ★ 중요 표시를 켜면 홈 화면에서 바로 확인됩니다.", fontSize = (ui.subSp.value + 1).sp, color = CD) } else importantNotes.forEach { n -> val cat = SmartMemoClassifier.categoryOf(n, memoCats); Column(Modifier.fillMaxWidth().padding(vertical = 2.dp)) { val ls = n.content.lines().filter { !it.trim().startsWith("#") && it.isNotBlank() }; ls.take(3).forEachIndexed { idx, ln -> val tr = ln.trimStart(); val isChk = tr.startsWith("☐") || tr.startsWith("☑"); val done = tr.startsWith("☑"); val origIdx = n.content.lines().indexOf(ln).coerceAtLeast(idx); Row(Modifier.fillMaxWidth().clickable { if (isChk) onToggleCheck(n.id, origIdx) else onRightNotes() }.padding(vertical = 1.dp), verticalAlignment = CV) { if (idx == 0) Text("[$cat] ", fontSize = ui.subSp, fontWeight = FontWeight.Bold, color = CG); Text(ln, fontSize = (ui.subSp.value + 1).sp, color = if (done) CD else CW, textDecoration = if (done) TextDecoration.LineThrough else null, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f)) } } } } } }
 }
-if (!isKeyboardOpen) {
+val renderAppsSection: @Composable () -> Unit = {
+    if (!isKeyboardOpen) {
 val activeHomeApps = remember(selHomeFolderId, favs, allApps, homeAppFolders) {
 if (selHomeFolderId <= 0L) favs
 else {
@@ -844,17 +849,31 @@ rightApps.forEach { a -> HomeAppTileItem(a, appGapMode, ui.subSp, appColMode == 
 }
 }
 }
+}
+                  }
+                  Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                      renderDefHome()
+                      LayoutOrderManager.homeSections.forEach { secId ->
+                          when (secId) {
+                              "JARVIS" -> renderJarvisCard()
+                              "MEMO" -> renderMemoCard()
+                              "APPS" -> renderAppsSection()
+                          }
+                      }
+                  }
+                  if (!isKeyboardOpen) {
 Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
  Surface(color = CS, shape = RoundedCornerShape(50), border = BorderStroke(0.8.dp, CBDR), modifier = Modifier.fillMaxWidth()) {
   Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 6.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = CV) {
-   listOf(
-    Triple(ProIcons.Edit, "마크다운", CW to onLeftWriter),
-    Triple(ProIcons.Book, "독서대", CM to onLeftReader),
-    Triple(ProIcons.Apps, "앱 서랍", CW to onSwipeUp),
-    Triple(ProIcons.Globe, "웹앱", CG to onSwipeDown),
-    Triple(ProIcons.Note, "메모장", CG to onRightNotes),
-    Triple(ProIcons.Sparkle, "AI", CA to onRightAi)
-   ).forEach { (ic, lb, pair) ->
+   val dockMap = mapOf(
+    "WRITER" to Triple(ProIcons.Edit, "마크다운", CW to onLeftWriter),
+    "READER" to Triple(ProIcons.Book, "독서대", CM to onLeftReader),
+    "APPS" to Triple(ProIcons.Apps, "앱 서랍", CW to onSwipeUp),
+    "WEBAPP" to Triple(ProIcons.Globe, "웹앱", CG to onSwipeDown),
+    "MEMO" to Triple(ProIcons.Note, "메모장", CG to onRightNotes),
+    "AI" to Triple(ProIcons.Sparkle, "AI", CA to onRightAi)
+   )
+       LayoutOrderManager.homeDock.mapNotNull { dockMap[it] }   .forEach { (ic, lb, pair) ->
     Row(
      modifier = Modifier.clickable { pair.second() }.padding(horizontal = 5.dp, vertical = 4.dp),
      verticalAlignment = CV,

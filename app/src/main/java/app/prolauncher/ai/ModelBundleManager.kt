@@ -316,13 +316,18 @@ Text("항목별로 분리된 탭에서 원하는 설정을 깔끔하게 조절�
 OutlinedButton(onClick = onClose) { Text("✕ 닫기", fontSize = ui.subSp, color = CG) }
 }
 val settingsRepo = remember { LauncherRepository(ctx) }
-  SettingsTabBar(listOf("🔊 음성·TTS", "🦙 AI 모델", "🗂️ 프롬프트", "🎨 화면·홈", "💾 백업·폴더"), sTab) { sTab = it }
+  LayoutOrderManager.init(ctx)
+  val tabIds = LayoutOrderManager.settingsTabs
+  val tabLabels = tabIds.map { tid -> when (tid) { "0" -> "🔊 음성·TTS"; "1" -> "🦙 AI 모델"; "2" -> "🗂️ 프롬프트"; "3" -> "🎨 화면·홈"; else -> "💾 백업·폴더" } }
+  val curTabId = tabIds.getOrElse(sTab) { "0" }.toIntOrNull() ?: 0
+  SettingsTabBar(tabLabels, sTab.coerceIn(0, tabLabels.lastIndex)) { sTab = it }
 Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-if (sTab in 0..2) {
-AiPromptRagPanel(ctx, aiCfg, ui, onUpdate = { aiCfg = it; saveAiCfg(ctx, it) }, fixedTab = sTab)
-} else if (sTab == 4) {
+if (curTabId in 0..2) {
+AiPromptRagPanel(ctx, aiCfg, ui, onUpdate = { aiCfg = it; saveAiCfg(ctx, it) }, fixedTab = curTabId)
+} else if (curTabId == 4) {
   UnifiedBackupSettingsPanel(ctx, settingsRepo, ui)
 } else {
+LayoutOrderSettingsCard(ctx, ui)
 Surface(color = CS, shape = RoundedCornerShape(14.dp), border = BorderStroke(0.8.dp, CBDR), modifier = Modifier.fillMaxWidth()) {
 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
 Text("📐 화면 글자·UI 배율", fontWeight = FontWeight.Bold, fontSize = ui.bodySp, color = CG)

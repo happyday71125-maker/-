@@ -336,24 +336,41 @@ val engBadgeLb = when {
 val engBadgeCol = if (LiteRtLmBridge.isLoaded || preferLiteRt) CA else CG
 Row(FMW.horizontalScroll(rememberScrollState()), horizontalArrangement = HS6, verticalAlignment = CV) {
 ChipBtn(engBadgeLb, engBarOpen || LiteRtLmBridge.isLoaded || ggufResident, engBadgeCol) { engBarOpen = !engBarOpen }
-ChipBtn(if (aiCfg.ragOn) "🗂️" else "💬", aiCfg.ragOn, CG) { aiCfg = aiCfg.copy(ragOn = !aiCfg.ragOn); saveAiCfg(ctx, aiCfg); aiMsg = if (aiCfg.ragOn) "🗂️ 내 메모·마크다운 스튜디오 RAG 켜짐" else "💬 일반 AI 챗봇 모드" }
-ChipBtn("🌐", ddgWebOn, CA) { setDdgWebOn(ctx, !ddgWebOn); aiMsg = if (ddgWebOn) "🌐 DuckDuckGo 실시간 웹 검색 AI 연동 ON" else "🌐 DuckDuckGo 웹 검색 OFF (오프라인 전용)" }
-val cpuIcon = when (aiCfg.cpuMode) { 1 -> "🔋"; 3 -> "🚀"; else -> "⚖️" }
-ChipBtn(cpuIcon, true, CG) { val nxM = if (aiCfg.cpuMode == 1) 2 else if (aiCfg.cpuMode == 2) 3 else 1; val nx = aiCfg.copy(cpuMode = nxM); aiCfg = nx; saveAiCfg(ctx, nx); aiMsg = when (nxM) { 1 -> "🔋 절전(2코어·저발열)"; 3 -> "🚀 고성능(4코어·최고속)"; else -> "⚖️ 균형(3코어·권장)" } }
-val curTk = aiCfg.maxTok.coerceAtLeast(512)
-ChipBtn("📏${curTk}", true, CA) { val nxTk = when (curTk) { 512 -> 1024; 1024 -> 2048; 2048 -> 4096; else -> 512 }; val nx = aiCfg.copy(maxTok = nxTk, ctxSize = maxOf(aiCfg.ctxSize, nxTk + 512)); aiCfg = nx; saveAiCfg(ctx, nx); aiMsg = "📏 최대 출력 토큰: ${nxTk}토큰" }
-ChipBtn("🧠ctx:${aiCfg.ctxSize}", ctxBarOpen, CG) { ctxBarOpen = !ctxBarOpen }
-  ChipBtn("🔗${aiCfg.histTurns}", aiCfg.histTurns > 0, CG) { val nxH = when (aiCfg.histTurns) { 0 -> 2; 2 -> 4; 4 -> 6; 6 -> 10; else -> 0 }; val nx = aiCfg.copy(histTurns = nxH); aiCfg = nx; saveAiCfg(ctx, nx); aiMsg = if (nxH == 0) "🔗 기억 대화 0개 (단발·최고속)" else "🔗 이전 대화 ${nxH}개 연속 기억" }
-val idLb = when (aiCfg.idleMin) { 0 -> "🧹∞"; 180 -> "🧹3h"; else -> "🧹${aiCfg.idleMin}m" }
-ChipBtn(idLb, aiCfg.idleMin > 0, CW) { val nxI = when (aiCfg.idleMin) { 30 -> 60; 60 -> 180; 180 -> 0; else -> 30 }; val nx = aiCfg.copy(idleMin = nxI); aiCfg = nx; saveAiCfg(ctx, nx); aiMsg = if (nxI == 0) "🧹 모델 상주 모드 (자동 해제 OFF)" else "🧹 ${if (nxI == 180) "3시간" else "${nxI}분"} 유휴 시 모델 RAM 자동 해제" }
-ChipBtn(if (thinkOn) "🧠" else "⚡", thinkOn, CA) { setThinkOn(ctx, !thinkOn); aiMsg = if (thinkOn) "🧠 심층 추론 ON" else "⚡ 초고속 직답 모드" }
-ChipBtn(if (streamOn) "🌊" else "📄", streamOn, CG) { setStreamOn(ctx, !streamOn); aiMsg = if (streamOn) "🌊 실시간 토큰 스트리밍" else "📄 일괄 출력" }
-ChipBtn(if (vOn) "🔴" else "🎙️", vOn, CA) { if (vOn) vStop(ctx) else vStart() }
-ChipBtn(if (wakeOnly) "👂" else "🗣️", wakeOnly, CA) { setWakeOnly(ctx, !wakeOnly); aiMsg = if (wakeOnly) "👂 호출어 대기 ON: [${wakeWord}] 부를 때만 반응" else "🗣️ 상시 반응 모드" }
-ChipBtn(if (vTriggerMode) "🗣️${vSendWord}·${if (vMicHoldSec <= 0) "∞" else "${vMicHoldSec}초"}" else "⏱️${vWaitSec}·${if (vMicHoldSec <= 0) "∞" else "${vMicHoldSec}초"}", waitDlgOpen || vOn, if (vTriggerMode) CA else CW) { waitDlgOpen = true }
+LayoutOrderManager.aiToolbar.forEach { bk ->
+ when (bk) {
+  "RAG" -> {
+   ChipBtn(if (aiCfg.ragOn) "🗂️" else "💬", aiCfg.ragOn, CG) { aiCfg = aiCfg.copy(ragOn = !aiCfg.ragOn); saveAiCfg(ctx, aiCfg); aiMsg = if (aiCfg.ragOn) "🗂️ 내 메모·마크다운 스튜디오 RAG 켜짐" else "💬 일반 AI 챗봇 모드" }
+   ChipBtn("🌐", ddgWebOn, CA) { setDdgWebOn(ctx, !ddgWebOn); aiMsg = if (ddgWebOn) "🌐 DuckDuckGo 실시간 웹 검색 AI 연동 ON" else "🌐 DuckDuckGo 웹 검색 OFF (오프라인 전용)" }
+  }
+  "CPU" -> {
+   val cpuIcon = when (aiCfg.cpuMode) { 1 -> "🔋"; 3 -> "🚀"; else -> "⚖️" }
+   ChipBtn(cpuIcon, true, CG) { val nxM = if (aiCfg.cpuMode == 1) 2 else if (aiCfg.cpuMode == 2) 3 else 1; val nx = aiCfg.copy(cpuMode = nxM); aiCfg = nx; saveAiCfg(ctx, nx); aiMsg = when (nxM) { 1 -> "🔋 절전(2코어·저발열)"; 3 -> "🚀 고성능(4코어·최고속)"; else -> "⚖️ 균형(3코어·권장)" } }
+  }
+  "TOK" -> {
+   val curTk = aiCfg.maxTok.coerceAtLeast(512)
+   ChipBtn("📏${curTk}", true, CA) { val nxTk = when (curTk) { 512 -> 1024; 1024 -> 2048; 2048 -> 4096; else -> 512 }; val nx = aiCfg.copy(maxTok = nxTk, ctxSize = maxOf(aiCfg.ctxSize, nxTk + 512)); aiCfg = nx; saveAiCfg(ctx, nx); aiMsg = "📏 최대 출력 토큰: ${nxTk}토큰" }
+   ChipBtn("🧠ctx:${aiCfg.ctxSize}", ctxBarOpen, CG) { ctxBarOpen = !ctxBarOpen }
+  }
+  "HIST" -> ChipBtn("🔗${aiCfg.histTurns}", aiCfg.histTurns > 0, CG) { val nxH = when (aiCfg.histTurns) { 0 -> 2; 2 -> 4; 4 -> 6; 6 -> 10; else -> 0 }; val nx = aiCfg.copy(histTurns = nxH); aiCfg = nx; saveAiCfg(ctx, nx); aiMsg = if (nxH == 0) "🔗 기억 대화 0개 (단발·최고속)" else "🔗 이전 대화 ${nxH}개 연속 기억" }
+  "IDLE" -> {
+   val idLb = when (aiCfg.idleMin) { 0 -> "🧹∞"; 180 -> "🧹3h"; else -> "🧹${aiCfg.idleMin}m" }
+   ChipBtn(idLb, aiCfg.idleMin > 0, CW) { val nxI = when (aiCfg.idleMin) { 30 -> 60; 60 -> 180; 180 -> 0; else -> 30 }; val nx = aiCfg.copy(idleMin = nxI); aiCfg = nx; saveAiCfg(ctx, nx); aiMsg = if (nxI == 0) "🧹 모델 상주 모드 (자동 해제 OFF)" else "🧹 ${if (nxI == 180) "3시간" else "${nxI}분"} 유휴 시 모델 RAM 자동 해제" }
+  }
+  "THINK" -> {
+   ChipBtn(if (thinkOn) "🧠" else "⚡", thinkOn, CA) { setThinkOn(ctx, !thinkOn); aiMsg = if (thinkOn) "🧠 심층 추론 ON (허용 ${thinkMaxTok}토큰)" else "⚡ 초고속 직답 모드" }
+   if (thinkOn) ChipBtn("💭${thinkMaxTok}", true, CG) { val nxT = when (thinkMaxTok) { 512 -> 1024; 1024 -> 2048; 2048 -> 4096; 4096 -> 8192; else -> 512 }; val sv = setThinkMaxTok(ctx, nxT); val nx = aiCfg.copy(ctxSize = maxOf(aiCfg.ctxSize, sv + 512)); aiCfg = nx; saveAiCfg(ctx, nx); aiMsg = "🧠 추론 허용 토큰: ${sv}토큰" }
+  }
+  "STREAM" -> ChipBtn(if (streamOn) "🌊" else "📄", streamOn, CG) { setStreamOn(ctx, !streamOn); aiMsg = if (streamOn) "🌊 실시간 토큰 스트리밍" else "📄 일괄 출력" }
+  "MIC" -> {
+   ChipBtn(if (vOn) "🔴" else "🎙️", vOn, CA) { if (vOn) vStop(ctx) else vStart() }
+   ChipBtn(if (vTriggerMode) "🗣️${vSendWord}·${if (vMicHoldSec <= 0) "∞" else "${vMicHoldSec}초"}" else "⏱️${vWaitSec}·${if (vMicHoldSec <= 0) "∞" else "${vMicHoldSec}초"}", waitDlgOpen || vOn, if (vTriggerMode) CA else CW) { waitDlgOpen = true }
+  }
+  "WAKE" -> ChipBtn(if (wakeOnly) "👂" else "🗣️", wakeOnly, CA) { setWakeOnly(ctx, !wakeOnly); aiMsg = if (wakeOnly) "👂 호출어 대기 ON: [${wakeWord}] 부를 때만 반응" else "🗣️ 상시 반응 모드" }
+ }
+}
 ChipBtn(if (ttsOn) "🔊" else "🔇", ttsOn, CG) { ttsOn = !ttsOn; if (!ttsOn) stopOneShotTts() }
 ChipBtn("🌙", blkOn, CW) { keepAw(ctx, true); blkOn = true }
-}
+           }
 if (engBarOpen) {
 Spacer(Modifier.height(4.dp))
 Surface(color = CS, shape = RoundedCornerShape(11.dp), border = BorderStroke(0.9.dp, CA.copy(alpha = 0.75f)), modifier = FMW) {

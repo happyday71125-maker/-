@@ -582,22 +582,38 @@ fun WriterEditorWorkspacePane(
     }
     Column(mod, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = CV) {
-            ChipBtn("✍️편집", viewMode == 0, CG) { onSetViewMode(0) }
-            ChipBtn("👁️미리보기", viewMode == 1, CA) { onSetViewMode(1) }
-            ChipBtn("◫동시보기", viewMode == 2, CW) { onSetViewMode(2) }
-            ChipBtn("🔤${writerFontSp}pt", fontBarOpen, CW) { onToggleFontBar() }
-            ChipBtn("🔤-", false, CM) { onChangeFontSp(writerFontSp - 1) }
-            ChipBtn("🔤+", false, CA) { onChangeFontSp(writerFontSp + 1) }
-            ChipBtn(if (writerDictOn) "🔴전사중" else "🎙️음성전사", writerDictOn, CA) { onToggleDict() }
-            ChipBtn("# H1", false, CW) { onInsertSyntax("# ", "", true) }
-            ChipBtn("## H2", false, CW) { onInsertSyntax("## ", "", true) }
-            ChipBtn("**굵게**", false, CA) { onInsertSyntax("**", "**", false) }
-            ChipBtn("*기울임*", false, CW) { onInsertSyntax("*", "*", false) }
-            ChipBtn("- 목록", false, CG) { onInsertSyntax("- ", "", true) }
-            ChipBtn("☑ 할일", false, CG) { onInsertSyntax("- [ ] ", "", true) }
-            ChipBtn("> 인용", false, CW) { onInsertSyntax("> ", "", true) }
-            ChipBtn("`코드`", false, CW) { onInsertSyntax("`", "`", false) }
-            ChipBtn("---선", false, CM) { onInsertSyntax("\n---\n", "", false) }
+           LayoutOrderManager.writerSubBar.forEach { sk ->
+              when (sk) {
+                    "MODES" -> {
+                        ChipBtn("✍️편집", viewMode == 0, CG) { onSetViewMode(0) }
+                        ChipBtn("👁️미리보기", viewMode == 1, CA) { onSetViewMode(1) }
+                        ChipBtn("◫동시보기", viewMode == 2, CW) { onSetViewMode(2) }
+                    }
+                    "FONT" -> {
+                        ChipBtn("🔤${writerFontSp}pt", fontBarOpen, CW) { onToggleFontBar() }
+                        ChipBtn("🔤-", false, CM) { onChangeFontSp(writerFontSp - 1) }
+                        ChipBtn("🔤+", false, CA) { onChangeFontSp(writerFontSp + 1) }
+                    }
+                    "DICT" -> ChipBtn(if (writerDictOn) "🔴전사중" else "🎙️음성전사", writerDictOn, CA) { onToggleDict() }
+                    "HEADING" -> {
+                        ChipBtn("# H1", false, CW) { onInsertSyntax("# ", "", true) }
+                        ChipBtn("## H2", false, CW) { onInsertSyntax("## ", "", true) }
+                    }
+                    "STYLE" -> {
+                        ChipBtn("**굵게**", false, CA) { onInsertSyntax("**", "**", false) }
+                        ChipBtn("*기울임*", false, CW) { onInsertSyntax("*", "*", false) }
+                    }
+                    "LIST" -> {
+                        ChipBtn("- 목록", false, CG) { onInsertSyntax("- ", "", true) }
+                        ChipBtn("☑ 할일", false, CG) { onInsertSyntax("- [ ] ", "", true) }
+                    }
+                    else -> {
+                        ChipBtn("> 인용", false, CW) { onInsertSyntax("> ", "", true) }
+                        ChipBtn("`코드`", false, CW) { onInsertSyntax("`", "`", false) }
+                        ChipBtn("---선", false, CM) { onInsertSyntax("\n---\n", "", false) }
+                    }
+                }
+           }
         }
         when (viewMode) {
             0 -> {
@@ -1014,26 +1030,31 @@ fun MarkdownWriterView(
                 }
             }
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = CV) {
-                ChipBtn("💾", false, CG) { saveToInternalShelf() }
-                ChipBtn("📂${docs.size}", docShelfOpen, CA) { docShelfOpen = !docShelfOpen }
-                ChipBtn("🗂️", writerFolderDlgOpen, CG) { writerFolderDlgOpen = true }
-                ChipBtn("📥", false, CW) { mdLoadLauncher.launch(arrayOf("text/*", "application/octet-stream", "*/*")) }
-                ChipBtn("⬇️", false, CG) {
-                    val fn = (titleTfv.text.trim().ifEmpty { "markdown_note" }) + ".md"
-                    mdSaveLauncher.launch(fn)
-                }
-                ChipBtn("📕", false, CA) {
-                    val fn = (titleTfv.text.trim().ifEmpty { "markdown_doc" }) + ".pdf"
-                    pdfExportLauncher.launch(fn)
-                }
-                ChipBtn("📤", false, CW) {
-                    if (bodyTfv.text.isNotBlank()) {
-                        onSaveToMemo("# ${titleTfv.text.trim().ifEmpty { "작성 문서" }}\n${bodyTfv.text.trim()}")
-                        statusMsg = "✅ 작성한 문서를 메모장에도 저장했습니다!"
+                LayoutOrderManager.writerTopBar.forEach { tk ->
+                    when (tk) {
+                        "SAVE" -> ChipBtn("💾", false, CG) { saveToInternalShelf() }
+                        "SHELF" -> ChipBtn("📂${docs.size}", docShelfOpen, CA) { docShelfOpen = !docShelfOpen }
+                        "MANAGE" -> ChipBtn("🗂️", writerFolderDlgOpen, CG) { writerFolderDlgOpen = true }
+                        "IMPORT" -> ChipBtn("📥", false, CW) { mdLoadLauncher.launch(arrayOf("text/*", "application/octet-stream", "*/*")) }
+                        "EXPORT" -> ChipBtn("⬇️", false, CG) {
+                            val fn = (titleTfv.text.trim().ifEmpty { "markdown_note" }) + ".md"
+                            mdSaveLauncher.launch(fn)
+                        }
+                        "PDF" -> ChipBtn("📕", false, CA) {
+                            val fn = (titleTfv.text.trim().ifEmpty { "markdown_doc" }) + ".pdf"
+                            pdfExportLauncher.launch(fn)
+                        }
+                        "SHARE" -> ChipBtn("📤", false, CW) {
+                            if (bodyTfv.text.isNotBlank()) {
+                                onSaveToMemo("# ${titleTfv.text.trim().ifEmpty { "작성 문서" }}\n${bodyTfv.text.trim()}")
+                                statusMsg = "✅ 작성한 문서를 메모장에도 저장했습니다!"
+                            }
+                        }
+                        "SPLIT_AI" -> ChipBtn("◫", aiMode == 1, CG) { aiMode = if (aiMode == 1) 0 else 1 }
+                        "FLOAT_AI" -> ChipBtn("🪟", aiMode == 2, CA) { aiMode = if (aiMode == 2) 0 else 2; floatMin = false }
+                        else -> Unit
                     }
                 }
-                ChipBtn("◫", aiMode == 1, CG) { aiMode = if (aiMode == 1) 0 else 1 }
-                ChipBtn("🪟", aiMode == 2, CA) { aiMode = if (aiMode == 2) 0 else 2; floatMin = false }
             }
             if (docShelfOpen) {
                 val visibleDocs = remember(docs, shelfFolderFilter) {

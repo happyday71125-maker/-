@@ -273,14 +273,12 @@ ChipBtn("📤 임베딩 백업", false, CW) { embExpPick.launch(LiteRtLmBridge.f
 ChipBtn("🗑️ GGUF비우기", false, Color(0xFFF87171)) { testReport = AiResidentManager.clearStorage(ctx) }
 }
 Box(Modifier.fillMaxWidth().height(0.8.dp).background(CBDR))
-Text("⚡ LiteRT-LM (.litertlm · Gemma 4 E2B 저메모리 GPU/CPU)", fontSize = (ui.subSp.value + 0.5f).sp, fontWeight = FontWeight.Bold, color = CA)
+Text("🪶 LiteRT-LM (.litertlm · Gemma 4 E2B CPU 전용)", fontSize = (ui.subSp.value + 0.5f).sp, fontWeight = FontWeight.Bold, color = CA)
 Text("• 모델: " + LiteRtLmBridge.modelName.take(24) + (if (LiteRtLmBridge.modelMb > 0L) " (${LiteRtLmBridge.modelMb}MB)" else "") + " · 백엔드: ${LiteRtLmBridge.backendPref} (${LiteRtLmBridge.activeBackendLabel})", fontSize = ui.subSp, color = CW)
 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = CV) {
 ChipBtn("⬇️ Gemma4-E2B 자동받기", LiteRtLmBridge.modelMb > 0L, CG) { SupertonicTtsEngine.downloadLiteRtAuto(ctx, false) { testReport = it } }
 ChipBtn("📂 .litertlm 파일넣기", LiteRtLmBridge.modelMb > 0L, CA) { liteRtPick.launch(arrayOf("*/*")) }
 ChipBtn("📤 .litertlm 백업", false, CW) { liteRtExpPick.launch(LiteRtLmBridge.findLocalLiteRt()?.name ?: "gemma4_e2b_backup.litertlm") }
-ChipBtn("⚡ GPU 가속(추천)", LiteRtLmBridge.backendPref == "GPU", CG) { LiteRtLmBridge.setBackendPref(ctx, "GPU"); testReport = "⚡ LiteRT-LM GPU 우선 가속 설정됨 (미지원 시 CPU 자동전환)" }
-ChipBtn("🪶 CPU 절전", LiteRtLmBridge.backendPref == "CPU", CW) { LiteRtLmBridge.setBackendPref(ctx, "CPU"); testReport = "🪶 LiteRT-LM CPU 백엔드 설정됨" }
 ChipBtn("🗑️ .litertlm비우기", false, Color(0xFFF87171)) { testReport = LiteRtLmBridge.clearModels(ctx) }
 }
 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = CV) {
@@ -362,7 +360,14 @@ Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp),
  OutlinedTextField(value = thinkTokDraft, onValueChange = { thinkTokDraft = it.filter { c -> c.isDigit() }.take(5) }, label = { Text("추론 토큰 직접입력 (256~16384)") }, singleLine = true, modifier = Modifier.weight(1f))
  ChipBtn("추론적용", true, CG) { thinkTokDraft.toIntOrNull()?.let { v -> val nv = setThinkMaxTok(ctx, v); val u = aiCfg.copy(ctxSize = maxOf(aiCfg.ctxSize, nv + 512)); onUpdate(u); saveAiCfg(ctx, u); testReport = "🧠 추론 모드 허용 토큰 ${nv} 저장됨" } }
 }
-Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = CV) {
+Box(Modifier.fillMaxWidth().height(0.8.dp).background(CBDR))
+ Text(":refresh: 답변 반복 억제 (Repeat Penalty · 루프 자동 차단): ${String.format(java.util.Locale.US, "%.2f", repPenalty)}", fontSize = ui.subSp, fontWeight = FontWeight.Bold, color = CA)
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = CV) {
+        listOf(1.00f to "1.00(끄기)", 1.12f to "⭐1.12(표준추천)", 1.18f to "🛡️1.18(강함)", 1.25f to "🔒1.25(초강력)").forEach { (rv, lb) ->
+ChipBtn(lb, kotlin.math.abs(repPenalty - rv) < 0.02f, if (rv == 1.12f) CG else CA) { val sv = setRepPenalty(ctx, rv); testReport = if (sv <= 1.01f) "🔁 반복 억제 해제됨 (1.00)" else "🔁 반복 억제 ${String.format(java.util.Locale.US, "%.2f", sv)} + 실시간 루프 차단 적용됨" }
+        }
+    }
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = CV) {
 listOf(15 to "🧹15분 유휴해제", 30 to "🧹30분 유휴해제(추천)", 60 to "🧹1시간 해제", 0 to "📌RAM 상시고정").forEach { (im, lb) ->
 ChipBtn(lb, aiCfg.idleMin == im, if (im == 30) CG else CW) { val u = aiCfg.copy(idleMin = im); onUpdate(u); saveAiCfg(ctx, u); testReport = if (im == 0) "📌 모델 RAM 상시고정 모드" else "🧹 ${im}분 미사용 시 모델 RAM 자동 반환" }
 }

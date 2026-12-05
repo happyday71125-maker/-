@@ -399,7 +399,6 @@ val density = LocalDensity.current
 val conf = LocalConfiguration.current
 val imeBottomPx = WindowInsets.ime.getBottom(density)
 val isKeyboardOpen = imeBottomPx > with(density) { 72.dp.toPx() } || homeMaxH < (conf.screenHeightDp.dp * 0.72f)
-val favMaxH = (homeMaxH * 0.36f).coerceIn(96.dp, 256.dp)
 Column(
 Modifier
 .fillMaxSize()
@@ -799,7 +798,7 @@ ChipBtn("③ 기본 런처 선택", false, CW) { hRepo.openSystemDefaultAppsSett
 }
                   }
                  val renderMemoCard: @Composable () -> Unit = {
-                     Surface(color = CS, shape = RoundedCornerShape(16.dp), border = BorderStroke(0.8.dp, CBDR), modifier = Modifier.fillMaxWidth().clickable { onRightNotes() }) { Column(Modifier.padding(ui.cardPad), verticalArrangement = Arrangement.spacedBy(4.dp)) { Row(Modifier.fillMaxWidth(), SB, CV) { Text("📌 중요 메모 (${importantNotes.size})", fontSize = (ui.subSp.value + 1).sp, fontWeight = FontWeight.Bold, color = CA); Text("→", fontSize = ui.subSp, color = CM) }; if (importantNotes.isEmpty()) { Text("메모에서 ★ 중요 표시를 켜면 홈 화면에서 바로 확인됩니다.", fontSize = (ui.subSp.value + 1).sp, color = CD) } else importantNotes.forEach { n -> val cat = SmartMemoClassifier.categoryOf(n, memoCats); Column(Modifier.fillMaxWidth().padding(vertical = 2.dp)) { val ls = n.content.lines().filter { !it.trim().startsWith("#") && it.isNotBlank() }; ls.take(3).forEachIndexed { idx, ln -> val tr = ln.trimStart(); val isChk = tr.startsWith("☐") || tr.startsWith("☑"); val done = tr.startsWith("☑"); val origIdx = n.content.lines().indexOf(ln).coerceAtLeast(idx); Row(Modifier.fillMaxWidth().clickable { if (isChk) onToggleCheck(n.id, origIdx) else onRightNotes() }.padding(vertical = 1.dp), verticalAlignment = CV) { if (idx == 0) Text("[$cat] ", fontSize = ui.subSp, fontWeight = FontWeight.Bold, color = CG); Text(ln, fontSize = (ui.subSp.value + 1).sp, color = if (done) CD else CW, textDecoration = if (done) TextDecoration.LineThrough else null, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f)) } } } } } }
+                     Surface(color = CS, shape = RoundedCornerShape(16.dp), border = BorderStroke(0.8.dp, CBDR), modifier = Modifier.fillMaxWidth().clickable { onRightNotes() }) { Column(Modifier.padding(ui.cardPad), verticalArrangement = Arrangement.spacedBy(4.dp)) { Row(Modifier.fillMaxWidth(), SB, CV) { Text("📌 중요 메모 (${importantNotes.size})", fontSize = (ui.subSp.value + 1).sp, fontWeight = FontWeight.Bold, color = CA); Text("→", fontSize = ui.subSp, color = CM) }; if (importantNotes.isEmpty()) { Text("메모에서 ★ 중요 표시를 켜면 홈 화면에서 바로 확인됩니다.", fontSize = (ui.subSp.value + 1).sp, color = CD) } else importantNotes.forEach { n -> val cat = SmartMemoClassifier.categoryOf(n, memoCats); Column(Modifier.fillMaxWidth().padding(vertical = 2.dp)) { val ls = n.content.lines().filter { !it.trim().startsWith("#") && it.isNotBlank() }; ls.take(5).forEachIndexed { idx, ln -> val tr = ln.trimStart(); val isChk = tr.startsWith("☐") || tr.startsWith("☑"); val done = tr.startsWith("☑"); val origIdx = n.content.lines().indexOf(ln).coerceAtLeast(idx); Row(Modifier.fillMaxWidth().clickable { if (isChk) onToggleCheck(n.id, origIdx) else onRightNotes() }.padding(vertical = 1.dp), verticalAlignment = CV) { if (idx == 0) Text("[$cat] ", fontSize = ui.subSp, fontWeight = FontWeight.Bold, color = CG); Text(ln, fontSize = (ui.subSp.value + 1).sp, color = if (done) CD else CW, textDecoration = if (done) TextDecoration.LineThrough else null, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f)) } } } } } }
 }
 val renderAppsSection: @Composable () -> Unit = {
     if (!isKeyboardOpen) {
@@ -810,12 +809,12 @@ val pkgSet = homeAppFolders.find { it.id == selHomeFolderId }?.packages?.toSet()
 allApps.filter { it.packageName in pkgSet }
 }
 }
-Column(Modifier.fillMaxWidth().heightIn(min = 92.dp, max = favMaxH).padding(horizontal = 4.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
   Row(Modifier.fillMaxWidth(), SB, CV) {
 Text(":folder: 홈 앱 폴더 · 앱 서랍 ↑", fontSize = 11.sp, fontWeight = FontWeight.Medium, color = CM, modifier = Modifier.clickable { onSwipeUp() }.padding(vertical = 2.dp))
 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = CV) {
 Text(when (appGapMode) { 0 -> "🫧 카드(넓게)"; 1 -> "🌿 텍스트(넓게)"; else -> "▫ 기본간격" }, fontSize = 11.sp, color = CG, modifier = Modifier.clickable { val ng = (appGapMode + 1) % 3; appGapMode = ng; homeCtx.getSharedPreferences("pl_ai_v2_prefs", 0).edit().putInt("home_app_gap_mode", ng).apply() }.padding(vertical = 2.dp))
-Text(when (appColMode) { 0 -> "◫ 좌·우(양끝)"; 1 -> "◫ 2열(균등)"; else -> "☰ 1열" }, fontSize = 11.sp, color = CA, modifier = Modifier.clickable { val nx = (appColMode + 1) % 3; appColMode = nx; homeCtx.getSharedPreferences("pl_ai_v2_prefs", 0).edit().putInt("home_app_col_mode", nx).apply() }.padding(vertical = 2.dp))
+Text(when (appColMode) { 0 -> "◫ 좌·우(양끝)"; 1 -> "◫ 2열(균등)"; 2 -> "⊞ 3열(촘촘)"; else -> "☰ 1열" }, fontSize = 11.sp, color = CA, modifier = Modifier.clickable { val nx = (appColMode + 1) % 4; appColMode = nx; homeCtx.getSharedPreferences("pl_ai_v2_prefs", 0).edit().putInt("home_app_col_mode", nx).apply() }.padding(vertical = 2.dp))
 }
 }
 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = CV) {
@@ -832,14 +831,30 @@ if (activeHomeApps.isEmpty()) {
 Surface(color = CS, shape = RoundedCornerShape(12.dp), border = BorderStroke(0.8.dp, CBDR), modifier = Modifier.fillMaxWidth().clickable { if (selHomeFolderId > 0L) homeFolderDlgOpen = true else onSwipeUp() }) {
 Text(if (selHomeFolderId > 0L) "이 폴더가 비어 있습니다. 탭하여 앱을 폴더에 담아 보세요." else "위로 스와이프(↑)하여 자주 쓰는 앱을 ★ 홈에 고정해 보세요", fontSize = ui.bodySp, color = CM, modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp))
 }
-} else if (appColMode == 2) {
-Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), horizontalAlignment = align, verticalArrangement = Arrangement.spacedBy(vGap)) {
+} else if (appColMode == 3) {
+Column(Modifier.fillMaxWidth(), horizontalAlignment = align, verticalArrangement = Arrangement.spacedBy(vGap)) {
 activeHomeApps.forEach { a -> HomeAppTileItem(a, appGapMode, ui.subSp, cfg.textAlign == "RIGHT", onLaunch) }
 }
+} else if (appColMode == 2) {
+    val c0 = activeHomeApps.filterIndexed { i, _ -> i % 3 == 0 }
+val c1 = activeHomeApps.filterIndexed { i, _ -> i % 3 == 1 }
+val c2 = activeHomeApps.filterIndexed { i, _ -> i % 3 == 2 }
+Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top) {
+Column(Modifier.weight(1f), horizontalAlignment = Alignment.Start, verticalArrangement = Arrangement.spacedBy(vGap)) {
+c0.forEach { a -> HomeAppTileItem(a, appGapMode, ui.subSp, false, onLaunch) }
+}
+Column(Modifier.weight(1f), horizontalAlignment = Alignment.Start, verticalArrangement = Arrangement.spacedBy(vGap)) {
+c1.forEach { a -> HomeAppTileItem(a, appGapMode, ui.subSp, false, onLaunch) }
+}
+Column(Modifier.weight(1f), horizontalAlignment = Alignment.Start, verticalArrangement = Arrangement.spacedBy(vGap)) {
+c2.forEach { a -> HomeAppTileItem(a, appGapMode, ui.subSp, false, onLaunch) }
+}
+}
+
 } else {
 val leftApps = activeHomeApps.filterIndexed { i, _ -> i % 2 == 0 }
 val rightApps = activeHomeApps.filterIndexed { i, _ -> i % 2 == 1 }
-Row(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(hGap), verticalAlignment = Alignment.Top) {
+Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(hGap), verticalAlignment = Alignment.Top) {
 Column(Modifier.weight(1f), horizontalAlignment = Alignment.Start, verticalArrangement = Arrangement.spacedBy(vGap)) {
 leftApps.forEach { a -> HomeAppTileItem(a, appGapMode, ui.subSp, false, onLaunch) }
 }

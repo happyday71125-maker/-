@@ -172,7 +172,7 @@ object LiteRtLmBridge {
       if (genId != 0L && genId != activeGenId) { runCatching { conv.cancelProcess() }; throw CancellationException("aborted") }
       val ch = msg.toString()
       if (ch.isNotEmpty()) {
-       if (chunks == 0) tStart = System.currentTimeMillis(); chunks++; sb.append(ch)
+       if (chunks == 0) tStart = System.currentTimeMillis(); chunks++; sb.append(ch); if (repPenalty > 1.01f && chunks % 6 == 0 && sb.length > 90) { val (lp, trimmed) = detectRepetitionLoop(sb.toString(), repPenalty); if (lp) { sb.setLength(0); sb.append(trimmed); runCatching { conv.cancelProcess() }; throw CancellationException("rep_loop") } }
        if (streamOn && onStream != null) { val now = System.currentTimeMillis(); if (now - lastMs >= 30L || ch.contains('\n')) { lastMs = now; val el = ((now - tStart).coerceAtLeast(50L)) / 1000f; runCatching { onStream.invoke(sb.toString() + "\n\n⏱️ %.1f ch/s · LiteRT-%s%s · ctx %d".format(Locale.US, chunks / el, usedBe, ragBadge, effCtx)) } } }
       }
      }

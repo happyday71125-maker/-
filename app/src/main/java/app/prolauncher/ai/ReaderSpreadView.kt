@@ -576,8 +576,11 @@ onClose = { searchOpen = false }
                         Text(":settings: 독서대 설정", fontSize = (ui.subSp.value + 1.5f).sp, fontWeight = FontWeight.Bold, color = CW)
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = CV) { Text("❓도움말", fontSize = ui.subSp, color = CA, modifier = Modifier.clickable { showEmojiHelp = true }.padding(4.dp)); Text("✕ 닫기", fontSize = ui.subSp, fontWeight = FontWeight.SemiBold, color = CG, modifier = Modifier.clickable { cfgOpen = false }.padding(4.dp)) }
                     }
-                    SettingsTabBar(listOf("📖 화면·글꼴", "🔊 TTS 낭독", "📁 폴더·백업"), rCfgTab) { rCfgTab = it }
-                    when (rCfgTab) {
+                    val rTabIds = LayoutOrderManager.readerCfgTabs
+                    val rTabLabels = rTabIds.map { tid -> when (tid) { "0" -> "📖 화면·글꼴"; "1" -> "🔊 TTS 낭독"; else -> "📁 폴더·백업" } }
+                    val curRTabId = rTabIds.getOrElse(rCfgTab) { "0" }.toIntOrNull() ?: 0
+                    SettingsTabBar(rTabLabels, rCfgTab.coerceIn(0, rTabLabels.lastIndex)) { rCfgTab = it }
+                    when (curRTabId) {
                         0 -> {
                             Surface(color = CS2, shape = RoundedCornerShape(11.dp), border = BorderStroke(0.8.dp, CBDR), modifier = Modifier.fillMaxWidth()) {
                                 Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1053,25 +1056,33 @@ commitExcerptHook = ::commitDraftIfEditing
              }
                         Surface(color = if (readerSwipeTurnOn) CG.copy(alpha = 0.22f) else CS2, shape = RoundedCornerShape(8.dp), border = BorderStroke(if (readerSwipeTurnOn) 1.2.dp else 0.8.dp, if (readerSwipeTurnOn) CG else CBDR), modifier = Modifier.clickable { readerSwipeTurnOn = !readerSwipeTurnOn; readerPrefs.edit().putBoolean("reader_swipe_turn_on", readerSwipeTurnOn).apply() }) { Text(if (readerSwipeTurnOn) "👆스와이프 ON" else "👆스와이프 OFF", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = if (readerSwipeTurnOn) CG else CM, maxLines = 1, softWrap = false, modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)) }
                 Text(act.title, fontSize = ui.subSp, fontWeight = FontWeight.SemiBold, color = fg, maxLines = 1, softWrap = false, modifier = Modifier.clickable { tocFilterQuery = ""; tocOpen = true })
-                ChipBtn("☰", tocOpen, CG) { tocFilterQuery = ""; tocOpen = !tocOpen }
-             ChipBtn(if (readerAiMode == 2) "🪟" else "🦙", readerAiOpen, CG) { commitDraftIfEditing(); aiFloatMin = false; readerAiOpen = !readerAiOpen }
-             ChipBtn("🖍️", highlightMode, CA) { highlightMode = !highlightMode; if (highlightMode) selectMode = false }
-            if (bookHls.isNotEmpty()) { ChipBtn("📑${bookHls.size}", hlListOpen, CG) { hlListOpen = true } }
-                ChipBtn("✂️", selectMode || hasSel, CA) { if (!selectMode) highlightMode = false; toggleScissorsButton() }
-             ChipBtn(if (ttsHere) "⏹️" else "🔊", ttsHere, CG) {
-              if (ttsHere) ReaderTtsRuntime.stop(ctx) else {
-               val chosen = commitDraftIfEditing()
-               val startEx = if (chosen.isNotBlank()) chosen else reflowSrc.fullText.substring(leftSlice.s.coerceIn(0, reflowSrc.fullText.length), reflowSrc.rawEndOf(curRawIdx).coerceIn(0, reflowSrc.fullText.length)).trim()
-               ReaderTtsRuntime.start(ctx, act, curRawIdx, startEx)
-              }
-             }
-             if (ReaderTtsRuntime.on && ttsBarMin) { ChipBtn("🔼", false, CG) { ttsBarMin = false } }
-             ChipBtn(if (readerMemoOpen) "📝" else if (readerMemoMode == 2) "🪟" else "◫", readerMemoOpen, CW) { if (readerMemoOpen) readerMemoOpen = false else openReaderMemoInLastMode() }
-             ChipBtn(if (isBm) "🔖★" else "🔖", isBm, CA) {
-              val nx = if (isBm) bms.filterNot { it.bookId == act.id && (if (it.charOffset >= 0) it.charOffset in leftSlice.s..curSpreadEndChar else it.pageIndex == curRawIdx) }
-              else listOf(BookmarkEntry(act.id, act.title, curRawIdx, aiTargetText.replace(10.toChar(), ' ').take(45), leftSlice.s)) + bms
-              bms = nx; saveBookmarks(ctx, nx)
-             }
+                  LayoutOrderManager.readerTopBar.forEach { rk ->
+                      when (rk) {
+                          "TOC" -> ChipBtn("☰", tocOpen, CG) { tocFilterQuery = ""; tocOpen = !tocOpen }
+                          "AI" -> ChipBtn(if (readerAiMode == 2) "🪟" else "🦙", readerAiOpen, CG) { commitDraftIfEditing(); aiFloatMin = false; readerAiOpen = !readerAiOpen }
+                          "HL" -> {
+                              ChipBtn("🖍️", highlightMode, CA) { highlightMode = !highlightMode; if (highlightMode) selectMode = false }
+                              if (bookHls.isNotEmpty()) { ChipBtn("📑${bookHls.size}", hlListOpen, CG) { hlListOpen = true } }
+                          }
+                          "SCISSORS" -> ChipBtn("✂️", selectMode || hasSel, CA) { if (!selectMode) highlightMode = false; toggleScissorsButton() }
+                          "TTS" -> {
+                              ChipBtn(if (ttsHere) "⏹️" else "🔊", ttsHere, CG) {
+                                  if (ttsHere) ReaderTtsRuntime.stop(ctx) else {
+                                      val chosen = commitDraftIfEditing()
+                                      val startEx = if (chosen.isNotBlank()) chosen else reflowSrc.fullText.substring(leftSlice.s.coerceIn(0, reflowSrc.fullText.length), reflowSrc.rawEndOf(curRawIdx).coerceIn(0, reflowSrc.fullText.length)).trim()
+                                      ReaderTtsRuntime.start(ctx, act, curRawIdx, startEx)
+                                  }
+                              }
+                              if (ReaderTtsRuntime.on && ttsBarMin) { ChipBtn("🔼", false, CG) { ttsBarMin = false } }
+                          }
+                          "MEMO" -> ChipBtn(if (readerMemoOpen) "📝" else if (readerMemoMode == 2) "🪟" else "◫", readerMemoOpen, CW) { if (readerMemoOpen) readerMemoOpen = false else openReaderMemoInLastMode() }
+                          else -> ChipBtn(if (isBm) "🔖★" else "🔖", isBm, CA) {
+                              val nx = if (isBm) bms.filterNot { it.bookId == act.id && (if (it.charOffset >= 0) it.charOffset in leftSlice.s..curSpreadEndChar else it.pageIndex == curRawIdx) }
+                              else listOf(BookmarkEntry(act.id, act.title, curRawIdx, aiTargetText.replace(10.toChar(), ' ').take(45), leftSlice.s)) + bms
+                              bms = nx; saveBookmarks(ctx, nx)
+                          }
+                      }
+                  }
              if (searchQuery.isNotBlank() && !searchOpen) { ChipBtn("✕", false, CM) { searchQuery = "" } }
             }
             if (searchOpen) {

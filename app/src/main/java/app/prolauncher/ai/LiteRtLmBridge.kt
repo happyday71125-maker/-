@@ -165,21 +165,43 @@ object LiteRtLmBridge {
     }
     val ragBadge = buildString { if (ragBlock.contains("[실시간 날씨")) append(" · 🌤️날씨"); if (ragBlock.contains("[실시간 웹 검색")) append(" · 🌐웹검색"); if (ragBlock.contains("내 메모")) append(" · 🗂️RAG") }
     val convCfg = ConversationConfig(systemInstruction = Contents.of(sysFinal), samplerConfig = SamplerConfig(topK = 40, topP = 0.95, temperature = temp.coerceIn(0.05f, 1.2f).toDouble()), thinkingConfig = ThinkingConfig(enableThinking = thinkOn), maxOutputToken = effMax)
-    var conv: Conversation? = null; val sb = StringBuilder(); var chunks = 0; var tStart = System.currentTimeMillis(); var lastMs = 0L
+    var conv: Conversation? = null; val sb = StringBuilder(); val thSb = StringBuilder(); var chunks = 0; var tStart = System.currentTimeMillis(); var lastMs = 0L; var loopCut = false
     try {
      conv = eng.createConversation(convCfg); activeConv = conv
      conv.sendMessageAsync(promptMsg).collect { msg ->
       if (genId != 0L && genId != activeGenId) { runCatching { conv.cancelProcess() }; throw CancellationException("aborted") }
+      val thCh = msg.channels["thought"] ?: msg.channels["thinking"] ?: msg.channels.values.firstOrNull { it.isNotEmpty() } ?: ""
       val ch = msg.toString()
-      if (ch.isNotEmpty()) {
-       if (chunks == 0) tStart = System.currentTimeMillis(); chunks++; sb.append(ch); if (repPenalty > 1.01f && chunks % 6 == 0 && sb.length > 90) { val (lp, trimmed) = detectRepetitionLoop(sb.toString(), repPenalty); if (lp) { sb.setLength(0); sb.append(trimmed); runCatching { conv.cancelProcess() }; throw CancellationException("rep_loop") } }
-       if (streamOn && onStream != null) { val now = System.currentTimeMillis(); if (now - lastMs >= 30L || ch.contains('\n')) { lastMs = now; val el = ((now - tStart).coerceAtLeast(50L)) / 1000f; runCatching { onStream.invoke(sb.toString() + "\n\n⏱️ %.1f ch/s · LiteRT-%s%s · ctx %d".format(Locale.US, chunks / el, usedBe, ragBadge, effCtx)) } } }
+      if (thCh.isNotEmpty() || ch.isNotEmpty()) {
+       if (chunks == 0) tStart = System.currentTimeMillis(); chunks++
+       if (thCh.isNotEmpty()) thSb.append(thCh)
+       if (ch.isNotEmpty()) sb.append(ch)
+       if (repPenalty > 1.01f && chunks % 6 == 0) {
+        if (sb.length > 90) {
+         val (lp, trimmed) = detectRepetitionLoop(sb.toString(), repPenalty)
+         if (lp) { loopCut = true; sb.setLength(0); sb.append(trimmed); runCatching { conv.cancelProcess() }; throw CancellationException("rep_loop") }
+        } else if (sb.isEmpty() && thSb.length > 120) {
+         val (lp, trimmed) = detectRepetitionLoop(thSb.toString(), repPenalty)
+         if (lp) { loopCut = true; thSb.setLength(0); thSb.append(trimmed); runCatching { conv.cancelProcess() }; throw CancellationException("rep_loop") }
+        }
+       }
+       if (streamOn && onStream != null) {
+        val now = System.currentTimeMillis()
+        if (now - lastMs >= 30L || ch.contains('\n') || thCh.contains('\n')) {
+         lastMs = now; val el = ((now - tStart).coerceAtLeast(50L)) / 1000f
+         val comb = if (thSb.isNotEmpty()) "<think>" + thSb.toString() + (if (sb.isNotEmpty()) "</think>" + sb.toString() else "") else sb.toString()
+         val disp = formatStreamText(comb, false)
+         if (disp.isNotBlank()) runCatching { onStream.invoke(disp + "\n\n⏱️ %.1f ch/s · LiteRT-%s%s · ctx %d".format(Locale.US, chunks / el, usedBe, ragBadge, effCtx)) }
+        }
+       }
       }
      }
-    } catch (_: CancellationException) {} catch (_: Throwable) { if (sb.isEmpty()) return@withContext null } finally { if (activeConv === conv) activeConv = null; runCatching { conv?.close() } }
+    } catch (_: CancellationException) {} catch (_: Throwable) { if (sb.isEmpty() && thSb.isEmpty()) return@withContext null } finally { if (activeConv === conv) activeConv = null; runCatching { conv?.close() } }
     lastModelUseMs = System.currentTimeMillis()
-    val cl = cleanThink(sb.toString().trim(), baseSys).takeIf { it.isNotBlank() } ?: return@withContext null
-    val fin = cl + "\n\n⏱️ %.1f초 · LiteRT-%s%s · ctx %d · 기억 %d대화".format(Locale.US, ((System.currentTimeMillis() - tStart).coerceAtLeast(50L)) / 1000f, usedBe, ragBadge, effCtx, histTurns)
+    val finalRaw = if (thSb.isNotEmpty()) "<think>" + thSb.toString() + "</think>" + sb.toString() else sb.toString()
+    val cl = cleanThink(finalRaw.trim(), baseSys).takeIf { it.isNotBlank() } ?: return@withContext null
+    val loopTag = if (loopCut) " · 🛡️반복차단" else ""
+    val fin = cl + "\n\n⏱️ %.1f초 · LiteRT-%s%s%s · ctx %d · 기억 %d대화".format(Locale.US, ((System.currentTimeMillis() - tStart).coerceAtLeast(50L)) / 1000f, usedBe, ragBadge, loopTag, effCtx, histTurns)
     if (streamOn && onStream != null) runCatching { onStream.invoke(fin) }; fin
    }
   } finally { lastModelUseMs = System.currentTimeMillis(); llmMutex.unlock() }

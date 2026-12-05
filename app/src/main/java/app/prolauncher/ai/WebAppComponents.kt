@@ -200,6 +200,7 @@ fun VoiceControlSettingsDialog(
  var undoWordDraft by remember { mutableStateOf(vUndoWord) }
  var clearWordDraft by remember { mutableStateOf(vClearWord) }
  var holdSecDraft by remember { mutableStateOf(vMicHoldSec.toString()) }
+var silKeepDraft by remember { mutableStateOf(vSilenceKeepSec.toString()) }
  var waitSecDraft by remember { mutableStateOf(vWaitSec.toString()) }
  AlertDialog(
   onDismissRequest = onDismiss,
@@ -223,6 +224,18 @@ fun VoiceControlSettingsDialog(
      }
     }
     Box(Modifier.fillMaxWidth().height(0.8.dp).background(CBDR))
+Text("🤫 무음 지속 유지 시간 (말이 멈춰도 마이크 유지 · 0=무제한)", fontSize = ui.subSp, fontWeight = FontWeight.Bold, color = CA)
+WebHBar {
+ listOf(5 to "5초", 10 to "10초", 15 to "15초", 30 to "30초", 60 to "60초", 0 to "∞ 무제한").forEach { (sec, lb) ->
+  ChipBtn(lb, vSilenceKeepSec == sec, CA) {
+   val nv = setVoiceSilenceKeepSec(ctx, sec)
+   silKeepDraft = nv.toString()
+   onMessage(if (nv <= 0) "🤫 무음 유지: 무제한 (말을 멈춰도 계속 대기)" else "🤫 무음 지속 유지: ${nv}초 저장됨")
+  }
+ }
+}
+OutlinedTextField(value = silKeepDraft, onValueChange = { silKeepDraft = it.filter { c -> c.isDigit() }.take(3) }, label = { Text("무음 지속 유지 직접입력 (3~300초, 0=무제한)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+Box(Modifier.fillMaxWidth().height(0.8.dp).background(CBDR))
     Text("🎙️ 마이크 인식 유지 시간 (무음 시 자동 종료 · 0=무제한)", fontSize = ui.subSp, fontWeight = FontWeight.Bold, color = CG)
     WebHBar {
      listOf(15 to "15초", 30 to "30초", 60 to "60초", 120 to "2분", 0 to "∞ 무제한").forEach { (sec, lb) ->
@@ -272,6 +285,7 @@ fun VoiceControlSettingsDialog(
     val nu = setVoiceUndoWord(ctx, undoWordDraft)
     val nc = setVoiceClearWord(ctx, clearWordDraft)
     val nh = setVoiceMicHoldSec(ctx, holdSecDraft.toIntOrNull() ?: vMicHoldSec)
+val ns = setVoiceSilenceKeepSec(ctx, silKeepDraft.toIntOrNull() ?: vSilenceKeepSec)
     val nv = setVoiceWaitSec(ctx, waitSecDraft.toIntOrNull() ?: vWaitSec)
     val hLbl = if (nh <= 0) "∞" else "${nh}초"
     onMessage("✅ 음성 설정 저장됨 (유지 ${hLbl} · ${if (vTriggerMode) "🗣️'$nw'" else "⏱️${nv}초+🗣️'$nw'"})")
@@ -283,7 +297,7 @@ fun VoiceControlSettingsDialog(
     TextButton(onClick = {
      resetVoiceCmdDefaults(ctx)
      sendWordDraft = vSendWord; undoWordDraft = vUndoWord; clearWordDraft = vClearWord
-     holdSecDraft = vMicHoldSec.toString(); waitSecDraft = vWaitSec.toString()
+     holdSecDraft = vMicHoldSec.toString(); silKeepDraft = vSilenceKeepSec.toString(); waitSecDraft = vWaitSec.toString()
      onMessage("↺ 음성 명령어·유지시간 기본값으로 복원됨")
     }) { Text("↺ 초기화", color = CM) }
     TextButton(onClick = onDismiss) { Text("닫기") }

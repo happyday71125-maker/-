@@ -34,6 +34,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.em
 
 object ProIcons {
@@ -240,9 +241,13 @@ fun buildVectorAnnotatedText(raw: String): Pair<AnnotatedString, Set<String>> {
  return ann to used
 }
 
+val UNIFIED_ICON_DP = 14.dp
+val UNIFIED_ICON_SP = 14.sp
+
 @Composable
-fun VIcon(icon: ImageVector, tint: Color = CW, size: Dp = 15.dp, modifier: Modifier = Modifier) {
- androidx.compose.material3.Icon(imageVector = icon, contentDescription = null, tint = tint, modifier = modifier.size(size))
+fun VIcon(icon: ImageVector, tint: Color = CW, size: Dp = UNIFIED_ICON_DP, modifier: Modifier = Modifier) {
+ val unified = if (size > 0.dp) UNIFIED_ICON_DP else UNIFIED_ICON_DP
+ androidx.compose.material3.Icon(imageVector = icon, contentDescription = null, tint = tint, modifier = modifier.size(unified))
 }
 
 @Composable
@@ -265,7 +270,7 @@ fun Text(
  val baseTint = if (color != Color.Unspecified) color else if (style.color != Color.Unspecified) style.color else LocalContentColor.current
  val inlineMap = remember(keys, baseTint) {
   keys.associate { k ->
-   "vi_$k" to InlineTextContent(Placeholder(1.06.em, 1.06.em, PlaceholderVerticalAlign.Center)) {
+   "vi_$k" to InlineTextContent(Placeholder(UNIFIED_ICON_SP, UNIFIED_ICON_SP, PlaceholderVerticalAlign.Center)) {
     androidx.compose.material3.Icon(imageVector = ProIcons.ofKey(k), contentDescription = null, tint = ProIcons.tintOverrideFor(k) ?: baseTint, modifier = Modifier.fillMaxSize().padding(0.6.dp))
    }
   }

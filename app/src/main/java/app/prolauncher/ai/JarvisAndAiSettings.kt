@@ -216,7 +216,20 @@ Surface(color = CS2, shape = RoundedCornerShape(13.dp), border = BorderStroke(0.
   var wakeDraft by remember(wakeWord) { mutableStateOf(wakeWord) }
 var sleepDraft by remember(sleepWord) { mutableStateOf(sleepWord) }
 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-Text("🤖 자비스 쉬기 · 깨우기 명령어 설정", fontSize = (ui.subSp.value + 1).sp, fontWeight = FontWeight.Bold, color = CG)
+var silManualDraft by remember(vSilenceKeepSec) { mutableStateOf(vSilenceKeepSec.toString()) }
+  Text(":mic: 마이크 무음 지속 유지 시간 (현재: ${if (vSilenceKeepSec <= 0) "무제한" else "${vSilenceKeepSec}초"})", fontSize = (ui.subSp.value + 1).sp, fontWeight = FontWeight.Bold, color = CA)
+  Text("말을 멈추고 무음이 이어져도 설정한 시간 동안 마이크 인식이 끊기지 않고 유지됩니다.", fontSize = ui.subSp, color = CM)
+  Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = CV) {
+   listOf(5 to "5초", 10 to "10초", 15 to "15초(추천)", 30 to "30초", 60 to "60초", 0 to "∞ 무제한").forEach { (sec, lb) ->
+    ChipBtn(lb, vSilenceKeepSec == sec, if (sec == 15 || sec == 0) CG else CA) { val nv = setVoiceSilenceKeepSec(ctx, sec); silManualDraft = nv.toString(); testReport = if (nv <= 0) "🎙️ 마이크 무음 유지: 무제한" else "🎙️ 마이크 무음 유지: ${nv}초 적용됨" }
+   }
+  }
+  Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = CV) {
+   OutlinedTextField(value = silManualDraft, onValueChange = { silManualDraft = it.filter { c -> c.isDigit() }.take(3) }, label = { Text("무음 유지 초 직접입력 (3~300, 0=무제한)") }, singleLine = true, modifier = Modifier.weight(1f))
+   ChipBtn("적용", true, CG) { silManualDraft.toIntOrNull()?.let { v -> val nv = setVoiceSilenceKeepSec(ctx, v); silManualDraft = nv.toString(); testReport = if (nv <= 0) "🎙️ 무음 유지 무제한 저장됨" else "🎙️ 무음 유지 ${nv}초 저장됨" } }
+  }
+  Box(Modifier.fillMaxWidth().height(0.8.dp).background(CBDR))
+  Text("🤖 자비스 쉬기 · 깨우기 명령어 설정", fontSize = (ui.subSp.value + 1).sp, fontWeight = FontWeight.Bold, color = CG)
 Text("마이크가 켜진 상태에서 쉬기 명령어를 말하면 깨우기 명령어가 들릴 때만 깨어납니다. 음성으로도 변경할 수 있습니다.", fontSize = ui.subSp, color = CM)
 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = CV) {
 OutlinedTextField(value = wakeDraft, onValueChange = { wakeDraft = it }, label = { Text("깨우기 (예: 자비스)") }, singleLine = true, modifier = Modifier.weight(1f))

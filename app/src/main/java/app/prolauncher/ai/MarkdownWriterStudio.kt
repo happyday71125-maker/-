@@ -1014,25 +1014,25 @@ fun MarkdownWriterView(
                     singleLine = true,
                     modifier = Modifier.weight(1f)
                 )
-                ChipBtn("📁$curDocFolder", false, CA) {
+            
+            }
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = CV) {
+                LayoutOrderManager.writerTopBar.forEach { tk ->
+                    when (tk) {
+                       "FOLDER" -> ChipBtn("📁$curDocFolder", false, CA) {
                     val idx = writerFolders.indexOf(curDocFolder)
                     val nxF = if (idx >= 0 && writerFolders.isNotEmpty()) writerFolders[(idx + 1) % writerFolders.size] else (writerFolders.firstOrNull() ?: "기본 폴더")
                     curDocFolder = nxF
                     sp.edit().putString("writer_active_folder_v1", nxF).apply()
                     statusMsg = "📁 현재 문서 폴더: [$nxF] (길게 관리하려면 [📁폴더·백업] 버튼 터치)"
                 }
-                ChipBtn("📄", false, CM) {
+                "NEW" -> ChipBtn("📄", false, CM) {
                     saveToInternalShelf()
                     curDocId = 0L
                     titleTfv = TextFieldValue("새 마크다운 문서", TextRange(9))
                     setBodyText("# 새 문서" + 10.toChar() + 10.toChar())
                     statusMsg = "📄 이전 문서를 보관하고 새 문서를 열었습니다."
-                }
-            }
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = CV) {
-                LayoutOrderManager.writerTopBar.forEach { tk ->
-                    when (tk) {
-                        "SAVE" -> ChipBtn("💾", false, CG) { saveToInternalShelf() }
+                }     "SAVE" -> ChipBtn("💾", false, CG) { saveToInternalShelf() }
                         "SHELF" -> ChipBtn("📂${docs.size}", docShelfOpen, CA) { docShelfOpen = !docShelfOpen }
                         "MANAGE" -> ChipBtn("🗂️", writerFolderDlgOpen, CG) { writerFolderDlgOpen = true }
                         "IMPORT" -> ChipBtn("📥", false, CW) { mdLoadLauncher.launch(arrayOf("text/*", "application/octet-stream", "*/*")) }

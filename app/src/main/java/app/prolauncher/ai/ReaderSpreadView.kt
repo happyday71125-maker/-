@@ -22,6 +22,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
@@ -1355,13 +1357,14 @@ else { Button(onClick = { val q = readerAiQ.trim(); if (q.isNotEmpty()) { val t 
                         neighborBaseIdx + 1 -> neighborRightData
                         else -> buildPageAt(idx)
                     }
-
+                        var curlTouchYRatio by remember(act.id) { mutableStateOf(0.55f) }
                     val gestureMod = if (readerSwipeTurnOn) {
                         Modifier.pointerInput(act.id, twoPageMode, readerSwipeTurnOn, swipeThresholdPx, dragSpanRatio, cardRefWPx, paperCurlEffectOn, turnSpeedIdx, curlDepthIdx) {
                             var totalDx = 0f
                             detectHorizontalDragGestures(
-                                onDragStart = {
+                                onDragStart = { startOff ->
                                     totalDx = 0f
+                                    if (size.height > 0) curlTouchYRatio = (startOff.y / size.height.toFloat()).coerceIn(0.08f, 0.92f)
                                     if (pageTurnAnim.isRunning && turnDir != 0) {
                                         val finishDir = turnDir
                                         turnDir = 0
@@ -1373,6 +1376,10 @@ else { Button(onClick = { val q = readerAiQ.trim(); if (q.isNotEmpty()) { val t 
                                 },
                                 onHorizontalDrag = { change, dragAmount ->
                                     change.consume()
+                                    if (size.height > 0) {
+                                        val ny = (change.position.y / size.height.toFloat()).coerceIn(0.08f, 0.92f)
+                                        curlTouchYRatio = curlTouchYRatio * 0.65f + ny * 0.35f
+                                    }
                                     totalDx += dragAmount
                                     if (totalDx < -2f) {
                                         if (latestCanNext && paperCurlEffectOn) {
@@ -1587,54 +1594,96 @@ else { Button(onClick = { val q = readerAiQ.trim(); if (q.isNotEmpty()) { val t 
                                     Box(
                                         Modifier
                                             .fillMaxSize()
-                                            .drawWithContent {
+                                       .drawWithContent {
                                                 val w = size.width; val h = size.height
-                                                val foldX = (w * (1f - curlP)).coerceIn(0f, w)
                                                 val sinCurve = kotlin.math.sin(curlP * 3.1415927f).coerceIn(0f, 1f)
-                                                val flapW = (w * curlFlapRatio * sinCurve).coerceIn(0f, w * 0.25f)
-                                                val flapL = (foldX - flapW).coerceIn(0f, w)
-                                                if (flapL > 0.5f) {
-                                                    clipRect(left = 0f, top = 0f, right = flapL, bottom = h) {
-                                                        this@drawWithContent.drawContent()
+                                                val pivotBias = (curlTouchYRatio - 0.5f) * 2f
+                                                val touchY = (h * curlTouchYRatio).coerceIn(h * 0.08f, h * 0.92f)
+                                                val tiltPx = w * (if (curlDepthIdx == 2) 0.28f else if (curlDepthIdx == 0) 0.14f else 0.21f) * sinCurve * pivotBias
+                                                val bowPx = w * 0.055f * sinCurve
+                                                val foldMid = (w * (1f - curlP) - bowPx).coerceIn(0f, w)
+                                                val foldTop = (w * (1f - curlP) + tiltPx).coerceIn(0f, w)
+                                                val foldBot = (w * (1f - curlP) - tiltPx).coerceIn(0f, w)
+                                                val flapW = (w * (curlFlapRatio * 1.15f) * sinCurve).coerceIn(0f, w * 0.28f)
+                                                val flapTop = (foldTop - flapW * (1f - pivotBias * 0.25f)).coerceIn(0f, w)
+                                                val flapMid = (foldMid - flapW).coerceIn(0f, w)
+                                                val flapBot = (foldBot - flapW * (1f + pivotBias * 0.25f)).coerceIn(0f, w)
+                                                val frontPath = Path().apply {
+                                                    moveTo(0f, 0f)
+                                                    lineTo(flapTop, 0f)
+                                                    quadraticBezierTo(flapMid, touchY, flapBot, h)
+                                                    lineTo(0f, h)
+                                                    close()
+                                                }
+                                                clipPath(frontPath) {
+                                                    this@drawWithContent.drawContent()
+                                                    val innerShW = (16.dp.toPx() * sinCurve).coerceAtLeast(1f)
+                                                    val innerPath = Path().apply {
+                                                        moveTo((flapTop - innerShW).coerceAtLeast(0f), 0f)
+                                                        lineTo(flapTop, 0f)
+                                                        quadraticBezierTo(flapMid, touchY, flapBot, h)
+                                                        lineTo((flapBot - innerShW).coerceAtLeast(0f), h)
+                                                        quadraticBezierTo((flapMid - innerShW).coerceAtLeast(0f), touchY, (flapTop - innerShW).coerceAtLeast(0f), 0f)
+                                                        close()
                                                     }
-                                                    val innerShW = (14.dp.toPx() * sinCurve).coerceIn(0f, flapL)
-                                                    if (innerShW > 1f) {
-                                                        drawRect(
-                                                            brush = Brush.horizontalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.10f * sinCurve)), startX = flapL - innerShW, endX = flapL),
-                                                            topLeft = Offset(flapL - innerShW, 0f),
-                                                            size = Size(innerShW, h)
+                                                    drawPath(
+                                                        path = innerPath,
+                                                        brush = Brush.horizontalGradient(
+                                                            listOf(Color.Transparent, Color.Black.copy(alpha = 0.14f * sinCurve)),
+                                                            startX = (minOf(flapTop, flapMid, flapBot) - innerShW).coerceAtLeast(0f),
+                                                            endX = maxOf(flapTop, flapMid, flapBot).coerceAtLeast(1f)
                                                         )
-                                                    }
-                                                }
-                                                val dropW = ((if (curlDepthIdx == 2) 46.dp else if (curlDepthIdx == 0) 24.dp else 34.dp).toPx() * (0.35f + 0.65f * sinCurve)).coerceIn(0f, (w - foldX).coerceAtLeast(0f))
-                                                if (dropW > 1f) {
-                                                    drawRect(
-                                                        brush = Brush.horizontalGradient(
-                                                            listOf(
-                                                                Color.Black.copy(alpha = (curlShadowPeak * (1f - curlP * 0.35f)).coerceIn(0f, 0.36f)),
-                                                                Color.Black.copy(alpha = 0.08f * sinCurve),
-                                                                Color.Transparent
-                                                            ),
-                                                            startX = foldX,
-                                                            endX = foldX + dropW
-                                                        ),
-                                                        topLeft = Offset(foldX, 0f),
-                                                        size = Size(dropW, h)
                                                     )
                                                 }
-                                                if (foldX - flapL > 1f) {
-                                                    drawRect(
-                                                        brush = Brush.horizontalGradient(
-                                                            listOf(paperBackTint, paperBackHi, paperBackTint),
-                                                            startX = flapL,
-                                                            endX = foldX
-                                                        ),
-                                                        topLeft = Offset(flapL, 0f),
-                                                        size = Size(foldX - flapL, h)
-                                                    )
-                                                    drawLine(mut.copy(alpha = 0.32f * sinCurve), Offset(flapL, 0f), Offset(flapL, h), strokeWidth = 1.2f)
-                                                    drawLine(Color.Black.copy(alpha = 0.20f * sinCurve), Offset(foldX, 0f), Offset(foldX, h), strokeWidth = 1f)
+                                                val dropW = ((if (curlDepthIdx == 2) 52.dp else if (curlDepthIdx == 0) 26.dp else 38.dp).toPx() * (0.35f + 0.65f * sinCurve)).coerceAtLeast(1f)
+                                                val shadowPath = Path().apply {
+                                                    moveTo(foldTop, 0f)
+                                                    lineTo((foldTop + dropW).coerceAtMost(w), 0f)
+                                                    quadraticBezierTo((foldMid + dropW).coerceAtMost(w), touchY, (foldBot + dropW).coerceAtMost(w), h)
+                                                    lineTo(foldBot, h)
+                                                    quadraticBezierTo(foldMid, touchY, foldTop, 0f)
+                                                    close()
                                                 }
+                                                drawPath(
+                                                    path = shadowPath,
+                                                    brush = Brush.horizontalGradient(
+                                                        listOf(
+                                                            Color.Black.copy(alpha = (curlShadowPeak * 1.15f * (1f - curlP * 0.30f)).coerceIn(0f, 0.42f)),
+                                                            Color.Black.copy(alpha = 0.09f * sinCurve),
+                                                            Color.Transparent
+                                                        ),
+                                                        startX = minOf(foldTop, foldMid, foldBot),
+                                                        endX = (maxOf(foldTop, foldMid, foldBot) + dropW).coerceAtMost(w).coerceAtLeast(minOf(foldTop, foldMid, foldBot) + 1f)
+                                                    )
+                                                )
+                                                val backPath = Path().apply {
+                                                    moveTo(flapTop, 0f)
+                                                    lineTo(foldTop, 0f)
+                                                    quadraticBezierTo(foldMid, touchY, foldBot, h)
+                                                    lineTo(flapBot, h)
+                                                    quadraticBezierTo(flapMid, touchY, flapTop, 0f)
+                                                    close()
+                                                }
+                                                val bStart = minOf(flapTop, flapMid, flapBot)
+                                                val bEnd = maxOf(foldTop, foldMid, foldBot).coerceAtLeast(bStart + 1f)
+                                                drawPath(
+                                                    path = backPath,
+                                                    brush = Brush.horizontalGradient(
+                                                        listOf(paperBackTint, paperBackHi, paperBackHi.copy(alpha = 0.96f), paperBackTint),
+                                                        startX = bStart,
+                                                        endX = bEnd
+                                                    )
+                                                )
+                                                val creasePath = Path().apply {
+                                                    moveTo(flapTop, 0f)
+                                                    quadraticBezierTo(flapMid, touchY, flapBot, h)
+                                                }
+                                                val edgePath = Path().apply {
+                                                    moveTo(foldTop, 0f)
+                                                    quadraticBezierTo(foldMid, touchY, foldBot, h)
+                                                }
+                                                drawPath(creasePath, color = mut.copy(alpha = 0.30f * sinCurve), style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.2f))
+                                                drawPath(edgePath, color = Color.Black.copy(alpha = 0.22f * sinCurve), style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.1f))
                                             }
                                     ) {
                                         renderSinglePage(frontIdx, false)

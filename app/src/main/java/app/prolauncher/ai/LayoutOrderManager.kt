@@ -31,24 +31,28 @@ import androidx.compose.ui.unit.sp
 object LayoutOrderManager {
  private const val PREFS = "pl_layout_order_v1"
 
+ val DEF_HOME_TOP = listOf("CPU_RAM", "BRIEF", "SETTINGS")
  val DEF_HOME_SECTIONS = listOf("JARVIS", "MEMO", "APPS")
  val DEF_HOME_DOCK = listOf("WRITER", "READER", "APPS", "WEBAPP", "MEMO", "AI")
- val DEF_AI_BAR = listOf("RAG", "CPU", "TOK", "HIST", "IDLE", "THINK", "STREAM", "MIC", "WAKE")
+ val DEF_AI_BAR = listOf("ENG", "RAG", "CPU", "TOK", "HIST", "IDLE", "THINK", "STREAM", "MIC", "WAKE", "TTS", "BLK")
  val DEF_WEB_BAR = listOf("MODES", "VOICE", "AI_EDIT", "PIN", "SHELF", "SAVE_DEL", "AI_WIN", "FILE_IO")
  val DEF_MEMO_BAR = listOf("DICT", "CHECK", "BULLET", "DATE", "DIVIDER", "NEWLINE", "TAG", "AI", "TTS")
+ val DEF_MEMO_CARD = listOf("CHECK", "TAG", "AI", "COPY", "EDIT", "DEL")
  val DEF_WRITER_TOP = listOf("FOLDER", "NEW", "SAVE", "SHELF", "MANAGE", "IMPORT", "EXPORT", "PDF", "SHARE", "SPLIT_AI", "FLOAT_AI")
  val DEF_WRITER_SUB = listOf("MODES", "FONT", "DICT", "HEADING", "STYLE", "LIST", "EXTRA")
  val DEF_READER_TOP = listOf("TOC", "AI", "HL", "SCISSORS", "TTS", "MEMO", "BM")
  val DEF_READER_CFG = listOf("0", "1", "2")
  val DEF_SETTINGS_TABS = listOf("0", "1", "2", "3", "4")
 
- private val ALL_SECTIONS = listOf("HOME", "DOCK", "AI", "WEB", "MEMO_BAR", "WRITER_TOP", "WRITER_SUB", "READER_TOP", "READER_CFG", "SETTINGS")
+ private val ALL_SECTIONS = listOf("HOME_TOP", "HOME", "DOCK", "AI", "WEB", "MEMO_BAR", "MEMO_CARD", "WRITER_TOP", "WRITER_SUB", "READER_TOP", "READER_CFG", "SETTINGS")
 
+ private var homeTopAll by mutableStateOf(DEF_HOME_TOP)
  private var homeSectionsAll by mutableStateOf(DEF_HOME_SECTIONS)
  private var homeDockAll by mutableStateOf(DEF_HOME_DOCK)
  private var aiToolbarAll by mutableStateOf(DEF_AI_BAR)
  private var webToolbarAll by mutableStateOf(DEF_WEB_BAR)
  private var memoToolbarAll by mutableStateOf(DEF_MEMO_BAR)
+ private var memoCardAll by mutableStateOf(DEF_MEMO_CARD)
  private var writerTopBarAll by mutableStateOf(DEF_WRITER_TOP)
  private var writerSubBarAll by mutableStateOf(DEF_WRITER_SUB)
  private var readerTopBarAll by mutableStateOf(DEF_READER_TOP)
@@ -57,11 +61,13 @@ object LayoutOrderManager {
  private var hiddenBySec by mutableStateOf<Map<String, Set<String>>>(emptyMap())
  private var initialized = false
 
+ val homeTop: List<String> get() = visibleOf("HOME_TOP")
  val homeSections: List<String> get() = visibleOf("HOME")
  val homeDock: List<String> get() = visibleOf("DOCK")
  val aiToolbar: List<String> get() = visibleOf("AI")
  val webToolbar: List<String> get() = visibleOf("WEB")
  val memoToolbar: List<String> get() = visibleOf("MEMO_BAR")
+ val memoCardActions: List<String> get() = visibleOf("MEMO_CARD")
  val writerTopBar: List<String> get() = visibleOf("WRITER_TOP")
  val writerSubBar: List<String> get() = visibleOf("WRITER_SUB")
  val readerTopBar: List<String> get() = visibleOf("READER_TOP")
@@ -69,11 +75,13 @@ object LayoutOrderManager {
  val settingsTabs: List<String> get() = visibleOf("SETTINGS")
 
  private fun defaultsOf(sec: String): List<String> = when (sec) {
+  "HOME_TOP" -> DEF_HOME_TOP
   "HOME" -> DEF_HOME_SECTIONS
   "DOCK" -> DEF_HOME_DOCK
   "AI" -> DEF_AI_BAR
   "WEB" -> DEF_WEB_BAR
   "MEMO_BAR" -> DEF_MEMO_BAR
+  "MEMO_CARD" -> DEF_MEMO_CARD
   "WRITER_TOP" -> DEF_WRITER_TOP
   "WRITER_SUB" -> DEF_WRITER_SUB
   "READER_TOP" -> DEF_READER_TOP
@@ -82,11 +90,13 @@ object LayoutOrderManager {
  }
 
  private fun prefKeyOf(sec: String): String = when (sec) {
+  "HOME_TOP" -> "home_top"
   "HOME" -> "home_sections"
   "DOCK" -> "home_dock"
   "AI" -> "ai_bar"
   "WEB" -> "web_bar"
   "MEMO_BAR" -> "memo_bar"
+  "MEMO_CARD" -> "memo_card"
   "WRITER_TOP" -> "writer_top"
   "WRITER_SUB" -> "writer_sub"
   "READER_TOP" -> "reader_top"
@@ -106,6 +116,7 @@ object LayoutOrderManager {
   val valid = defaultsOf(sec).toSet()
   val parsed = raw.split(",").map { it.trim() }.filter { it in valid }.toMutableSet()
   if (sec == "SETTINGS") parsed.remove("3")
+  if (sec == "HOME_TOP") parsed.remove("SETTINGS")
   if (parsed.size >= valid.size) return emptySet()
   return parsed
  }
@@ -113,11 +124,13 @@ object LayoutOrderManager {
  fun init(ctx: Context) {
   if (initialized) return
   val sp = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+  homeTopAll = parseOrder(sp.getString("home_top", null), DEF_HOME_TOP)
   homeSectionsAll = parseOrder(sp.getString("home_sections", null), DEF_HOME_SECTIONS)
   homeDockAll = parseOrder(sp.getString("home_dock", null), DEF_HOME_DOCK)
   aiToolbarAll = parseOrder(sp.getString("ai_bar", null), DEF_AI_BAR)
   webToolbarAll = parseOrder(sp.getString("web_bar", null), DEF_WEB_BAR)
   memoToolbarAll = parseOrder(sp.getString("memo_bar", null), DEF_MEMO_BAR)
+  memoCardAll = parseOrder(sp.getString("memo_card", null), DEF_MEMO_CARD)
   writerTopBarAll = parseOrder(sp.getString("writer_top", null), DEF_WRITER_TOP)
   writerSubBarAll = parseOrder(sp.getString("writer_sub", null), DEF_WRITER_SUB)
   readerTopBarAll = parseOrder(sp.getString("reader_top", null), DEF_READER_TOP)
@@ -128,11 +141,13 @@ object LayoutOrderManager {
  }
 
  fun listOfSection(sec: String): List<String> = when (sec) {
+  "HOME_TOP" -> homeTopAll
   "HOME" -> homeSectionsAll
   "DOCK" -> homeDockAll
   "AI" -> aiToolbarAll
   "WEB" -> webToolbarAll
   "MEMO_BAR" -> memoToolbarAll
+  "MEMO_CARD" -> memoCardAll
   "WRITER_TOP" -> writerTopBarAll
   "WRITER_SUB" -> writerSubBarAll
   "READER_TOP" -> readerTopBarAll
@@ -142,7 +157,7 @@ object LayoutOrderManager {
 
  fun isHidden(sec: String, id: String): Boolean = id in (hiddenBySec[sec] ?: emptySet())
 
- fun isLockedVisible(sec: String, id: String): Boolean = sec == "SETTINGS" && id == "3"
+ fun isLockedVisible(sec: String, id: String): Boolean = (sec == "SETTINGS" && id == "3") || (sec == "HOME_TOP" && id == "SETTINGS")
 
  private fun visibleOf(sec: String): List<String> {
   val all = listOfSection(sec)
@@ -154,11 +169,13 @@ object LayoutOrderManager {
  private fun saveSection(ctx: Context, sec: String, list: List<String>) {
   val sp = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
   when (sec) {
+   "HOME_TOP" -> homeTopAll = list
    "HOME" -> homeSectionsAll = list
    "DOCK" -> homeDockAll = list
    "AI" -> aiToolbarAll = list
    "WEB" -> webToolbarAll = list
    "MEMO_BAR" -> memoToolbarAll = list
+   "MEMO_CARD" -> memoCardAll = list
    "WRITER_TOP" -> writerTopBarAll = list
    "WRITER_SUB" -> writerSubBarAll = list
    "READER_TOP" -> readerTopBarAll = list
@@ -208,6 +225,11 @@ object LayoutOrderManager {
  }
 
  fun labelFor(sec: String, id: String): String = when (sec) {
+  "HOME_TOP" -> when (id) {
+   "CPU_RAM" -> ":cpu: CPU · RAM 모니터"
+   "BRIEF" -> ":speaker: 오늘 일정 브리핑"
+   else -> ":settings: 통합 설정 버튼"
+  }
   "HOME" -> when (id) {
    "JARVIS" -> ":mic: AI 비서 · 일정 브리핑 카드"
    "MEMO" -> ":pin: 중요 메모 카드"
@@ -222,15 +244,18 @@ object LayoutOrderManager {
    else -> ":ai: AI"
   }
   "AI" -> when (id) {
+   "ENG" -> ":cpu: AI 모델·엔진 전환"
    "RAG" -> ":folder: 메모·문서 참조 (RAG)"
-   "CPU" -> ":cpu: CPU 성능 모드"
-   "TOK" -> ":sliders: 기본 출력 토큰"
+   "CPU" -> ":bolt: CPU 성능 모드"
+   "TOK" -> ":sliders: 기본 출력·컨텍스트 토큰"
    "HIST" -> ":link: 기억 대화 수"
    "IDLE" -> ":clock: 유휴 RAM 자동 해제"
    "THINK" -> ":ai: 심층 추론 · 추론 토큰"
    "STREAM" -> ":bolt: 실시간 토큰 스트리밍"
-   "MIC" -> ":mic: 음성 입력"
-   else -> ":bell: 호출어 대기"
+   "MIC" -> ":mic: 음성 입력 · 트리거"
+   "WAKE" -> ":bell: 호출어 대기"
+   "TTS" -> ":speaker: AI 답변 음성 낭독"
+   else -> ":moon: 화면 꺼짐 방지"
   }
   "WEB" -> when (id) {
    "MODES" -> ":play: 앱사용 · 코드편집 · 동시보기"
@@ -252,6 +277,14 @@ object LayoutOrderManager {
    "TAG" -> ":tag: 자동 해시태그"
    "AI" -> ":ai: AI 대화창으로 복사"
    else -> ":speaker: 일정 음성 브리핑"
+  }
+  "MEMO_CARD" -> when (id) {
+   "CHECK" -> ":chk_on: 체크리스트 변환"
+   "TAG" -> ":tag: 해시태그 생성"
+   "AI" -> ":ai: AI로 보내기"
+   "COPY" -> ":note: 클립보드 복사"
+   "EDIT" -> ":writer: 메모 수정"
+   else -> ":trash: 메모 삭제"
   }
   "WRITER_TOP" -> when (id) {
    "FOLDER" -> ":folder: 현재 폴더 전환"
@@ -309,16 +342,18 @@ fun LayoutOrderSettingsCard(ctx: Context, ui: ResponsiveUi) {
   Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
    Row(Modifier.fillMaxWidth(), SB, CV) {
     Column(Modifier.weight(1f)) {
-     Text(":sliders: 전 메뉴 · 하위 메뉴 순서 & 표시/숨김 (10개 영역)", fontWeight = FontWeight.Bold, fontSize = ui.bodySp, color = CG)
-     Text("↑/↓로 순서를 바꾸고, 표시/숨김으로 안 쓰는 기능은 깔끔히 감출 수 있습니다.", fontSize = ui.subSp, color = CM)
+     Text(":sliders: 전 메뉴 · 하위 메뉴 순서 & 표시/숨김 (12개 영역)", fontWeight = FontWeight.Bold, fontSize = ui.bodySp, color = CG)
+     Text("모든 탭과 하위 메뉴를 ↑/↓로 배치하고, 표시/숨김으로 깔끔하게 정리하세요.", fontSize = ui.subSp, color = CM)
     }
     Text("전체 복원", fontSize = ui.subSp, fontWeight = FontWeight.SemiBold, color = CA, modifier = Modifier.clickable { LayoutOrderManager.resetAll(ctx) }.padding(4.dp))
    }
    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = CV) {
     listOf(
+     "HOME_TOP" to "홈 상단",
      "HOME" to "홈 화면",
      "DOCK" to "하단 독",
      "MEMO_BAR" to "메모 툴바",
+     "MEMO_CARD" to "메모 카드",
      "AI" to "AI 바",
      "WEB" to "웹앱 바",
      "WRITER_TOP" to "마크다운 상단",

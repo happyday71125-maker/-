@@ -172,14 +172,19 @@ if (ctx.checkSelfPermission("android.permission.RECORD_AUDIO") == 0) {
 startOneShotDictation(ctx, initT, { pt -> when (target) { 1 -> setInputProg(pt, true); 3 -> setEditProg(pt, true); else -> sharedAiChatIn = pt } }, { fn -> dictMode = 0; when (target) { 1 -> setInputProg(fn, true); 3 -> setEditProg(fn, true); else -> sharedAiChatIn = fn } }, { st -> aiMsg = st }, { dictMode = 0; runCatching { dictFallLauncher.launch(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM).putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ko-KR")) } }, { cmd, tx -> execDictCmd(cmd, tx) })
 } else dictPermLauncher.launch("android.permission.RECORD_AUDIO")
 }
-val nearBottom by remember { derivedStateOf { val li = chatListState.layoutInfo; val lv = li.visibleItemsInfo.lastOrNull()?.index ?: 0; li.totalItemsCount == 0 || lv >= (li.totalItemsCount - 2).coerceAtLeast(0) } }
-var lastAutoScrollMs by remember { mutableStateOf(0L) }; val lastBubbleLen = chatMsgs.lastOrNull()?.text?.length ?: 0
-LaunchedEffect(chatMsgs.size) { if (chatMsgs.isNotEmpty()) runCatching { chatListState.animateScrollToItem(chatMsgs.size) } }
-LaunchedEffect(lastBubbleLen, isThinking) { val now = System.currentTimeMillis(); if (chatMsgs.isNotEmpty() && (nearBottom || isThinking) && now - lastAutoScrollMs >= 75L) { lastAutoScrollMs = now; runCatching { chatListState.scrollToItem(chatMsgs.size) } } }
+  val nearBottom by remember { derivedStateOf { val li = chatListState.layoutInfo; val lv = li.visibleItemsInfo.lastOrNull()?.index ?: 0; li.totalItemsCount == 0 || lv >= (li.totalItemsCount - 2).coerceAtLeast(0) } }
+var autoFollowScroll by remember { mutableStateOf(true) }
+LaunchedEffect(chatListState.isScrollInProgress, nearBottom) {
+ if (chatListState.isScrollInProgress && !nearBottom) autoFollowScroll = false
+ else if (nearBottom && !chatListState.isScrollInProgress) autoFollowScroll = true
+}
+  var lastAutoScrollMs by remember { mutableStateOf(0L) }; val lastBubbleLen = chatMsgs.lastOrNull()?.text?.length ?: 0
+LaunchedEffect(chatMsgs.size) { if (chatMsgs.isNotEmpty() && autoFollowScroll) runCatching { chatListState.animateScrollToItem(chatMsgs.size) } }
+LaunchedEffect(lastBubbleLen) { val now = System.currentTimeMillis(); if (chatMsgs.isNotEmpty() && autoFollowScroll && nearBottom && !chatListState.isScrollInProgress && now - lastAutoScrollMs >= 90L) { lastAutoScrollMs = now; runCatching { chatListState.scrollToItem(chatMsgs.size) } } }
 LaunchedEffect(notes.size) { ScheduleBriefingManager.syncNoteAlarms(ctx, notes) }
 LaunchedEffect(aiCfg.idleMin) { while (aiCfg.idleMin > 0) { delay(30000L); if (!isThinking && !isAiBusy && checkIdleUnload(aiCfg.idleMin)) { val lb = if (aiCfg.idleMin == 180) "3시간" else "${aiCfg.idleMin}분"; aiMsg = "🧹 ${lb} 유휴 경과로 로컬 AI 모델(GGUF·LiteRT) 메모리를 자동 반환했습니다 (사용 시 재로드)" } } }
 fun stopChat() { activeGenId++; if (ProLlamaJni.ready) runCatching { ProLlamaJni.abortGeneration() }; LiteRtLmBridge.abortCurrent(); chatJob?.cancel(); chatJob = null; isThinking = false; streamActive = false; isAiBusy = false; stopOneShotTts(); chatMsgs = chatMsgs.mapIndexed { idx, m -> if (idx == chatMsgs.lastIndex && !m.isUser) m.copy(text = m.text.removeSuffix(" ▍")) else m }; if (vOn) uiP(400L) { sttGo(ctx, true) } }
-fun sendChat(txt: String) { val q = txt.trim(); if (q.isEmpty() || isThinking) return; val callNm = wakeWord.trim().ifBlank { "자비스" }; val (jHit, jRep) = JarvisController.handle(mainActRef ?: ctx, q, callNm, JarvisRuntime.navCb, { raw -> val c0 = SmartMemoClassifier.guessCategory(raw, cats); val nx = listOf(NoteItem(nextId(), makeHashtags(raw, c0), "", listOf(c0, "일반"), SimpleDateFormat("MM/dd HH:mm", Locale.KOREA).format(Date()), "LocalAI")) + notes; onSaveNotes(nx); "✅ [$c0] 메모 저장됨" }, { notes }, false); if (jHit) { if (jRep == "STOP_JARVIS") { vStop(ctx); aiMsg = "⏹️ 자비스 종료됨"; return }; if (jRep.isNotBlank()) { chatMsgs = chatMsgs + ChatMsg(nextId(), true, q, aiCfg.ragOn) + ChatMsg(nextId(), false, jRep, aiCfg.ragOn); aiMsg = jRep; if (vOn || ttsOn) speakOneShot(ctx, jRep); if (vOn) scope.launch { delay(350L); var gd = 0; while (gd < 300 && isTtsBusyNow()) { delay(200L); gd++ }; isAiBusy = false; streamActive = false; sttGo(ctx, true) }; return } }; val prevH = chatMsgs; val uId = nextId(); val bId = nextId(); val myGen = ++activeGenId; isAiBusy = true; streamActive = true; ttsSpkIdx = 0; ttsFirstChunk = true; ttsPending.clear(); ttsActiveCount = 0; uiP(0L) { sttEpoch += 1; val old = sttEngine; sttEngine = null; runCatching { old?.cancel(); old?.destroy(); ttsEngine?.stop() } }; chatMsgs = chatMsgs + ChatMsg(uId, true, q, aiCfg.ragOn) + ChatMsg(bId, false, if (streamOn) "⚡ 0.0초 ▍" else "⏳...", aiCfg.ragOn); vBuf = ""; vSpkNow = false; vSeq++; sharedAiChatIn = ""; isThinking = true; chatJob = scope.launch { keepAw(ctx, true); var firstTok = false; var latestLive = ""; val t0 = System.currentTimeMillis(); val wt = launch { while (myGen == activeGenId && !firstTok && isThinking) { val ds = (System.currentTimeMillis() - t0) / 100L; chatMsgs = chatMsgs.map { if (it.id == bId) it.copy(text = "⚡ ${ds / 10}.${ds % 10}초 ▍") else it }; delay(200L) } }; try { val r = withContext(Dispatchers.IO) { buildAiChatReply(q, aiCfg, prevH, notes, books, cats, ai, { lv -> if (myGen == activeGenId && lv.isNotBlank()) { firstTok = true; latestLive = lv; if (streamOn) uiP(0L) { if (myGen == activeGenId) { chatMsgs = chatMsgs.map { if (it.id == bId) it.copy(text = lv + " ▍") else it }; feedStreamTts(ctx, lv, false) } } } }, myGen) }; if (myGen == activeGenId) { firstTok = true; wt.cancel(); val fa = r.ifBlank { latestLive.ifBlank { "⚠️ 응답 생성 실패" } }; chatMsgs = chatMsgs.map { if (it.id == bId) it.copy(text = fa) else it }; isThinking = false; feedStreamTts(ctx, fa, true); if (vOn || ttsOn) { delay(350L); var gd = 0; while (myGen == activeGenId && gd < 600) { if (!isTtsBusyNow() && (System.currentTimeMillis() - ttsLastEnqueueMs) >= 650L) break; delay(220L); gd++ } }; if (myGen == activeGenId) { delay(300L); streamActive = false; isAiBusy = false; if (vOn) { if (wakeOnly) wakeFollowUpUntil = System.currentTimeMillis() + 15000L; vSt = "듣는중"; sttGo(ctx, true) } else keepAw(ctx, false) } } } finally { wt.cancel(); if (myGen == activeGenId && isThinking) { isThinking = false; streamActive = false; isAiBusy = false; if (vOn) uiP(450L) { sttGo(ctx, true) } } } } }
+fun sendChat(txt: String) { val q = txt.trim(); if (q.isEmpty() || isThinking) return; val callNm = wakeWord.trim().ifBlank { "자비스" }; val (jHit, jRep) = JarvisController.handle(mainActRef ?: ctx, q, callNm, JarvisRuntime.navCb, { raw -> val c0 = SmartMemoClassifier.guessCategory(raw, cats); val nx = listOf(NoteItem(nextId(), makeHashtags(raw, c0), "", listOf(c0, "일반"), SimpleDateFormat("MM/dd HH:mm", Locale.KOREA).format(Date()), "LocalAI")) + notes; onSaveNotes(nx); "✅ [$c0] 메모 저장됨" }, { notes }, false); if (jHit) { if (jRep == "STOP_JARVIS") { vStop(ctx); aiMsg = "⏹️ 자비스 종료됨"; return }; if (jRep.isNotBlank()) { chatMsgs = chatMsgs + ChatMsg(nextId(), true, q, aiCfg.ragOn) + ChatMsg(nextId(), false, jRep, aiCfg.ragOn); aiMsg = jRep; if (vOn || ttsOn) speakOneShot(ctx, jRep); if (vOn) scope.launch { delay(350L); var gd = 0; while (gd < 300 && isTtsBusyNow()) { delay(200L); gd++ }; isAiBusy = false; streamActive = false; sttGo(ctx, true) }; return } }; val prevH = chatMsgs; val uId = nextId(); val bId = nextId(); val myGen = ++activeGenId; isAiBusy = true; streamActive = true; ttsSpkIdx = 0; ttsFirstChunk = true; ttsPending.clear(); ttsActiveCount = 0; uiP(0L) { sttEpoch += 1; val old = sttEngine; sttEngine = null; runCatching { old?.cancel(); old?.destroy(); ttsEngine?.stop() } }; autoFollowScroll = true; chatMsgs = chatMsgs + ChatMsg(uId, true, q, aiCfg.ragOn) + ChatMsg(bId, false, if (streamOn) "⚡ 0.0초 ▍" else "⏳...", aiCfg.ragOn); vBuf = ""; vSpkNow = false; vSeq++; sharedAiChatIn = ""; isThinking = true; chatJob = scope.launch { keepAw(ctx, true); var firstTok = false; var latestLive = ""; val t0 = System.currentTimeMillis(); val wt = launch { while (myGen == activeGenId && !firstTok && isThinking) { val ds = (System.currentTimeMillis() - t0) / 100L; chatMsgs = chatMsgs.map { if (it.id == bId) it.copy(text = "⚡ ${ds / 10}.${ds % 10}초 ▍") else it }; delay(200L) } }; try { val r = withContext(Dispatchers.IO) { buildAiChatReply(q, aiCfg, prevH, notes, books, cats, ai, { lv -> if (myGen == activeGenId && lv.isNotBlank()) { firstTok = true; latestLive = lv; if (streamOn) uiP(0L) { if (myGen == activeGenId) { chatMsgs = chatMsgs.map { if (it.id == bId) it.copy(text = lv + " ▍") else it }; feedStreamTts(ctx, lv, false) } } } }, myGen) }; if (myGen == activeGenId) { firstTok = true; wt.cancel(); val fa = r.ifBlank { latestLive.ifBlank { "⚠️ 응답 생성 실패" } }; chatMsgs = chatMsgs.map { if (it.id == bId) it.copy(text = fa) else it }; isThinking = false; feedStreamTts(ctx, fa, true); if (vOn || ttsOn) { delay(350L); var gd = 0; while (myGen == activeGenId && gd < 600) { if (!isTtsBusyNow() && (System.currentTimeMillis() - ttsLastEnqueueMs) >= 650L) break; delay(220L); gd++ } }; if (myGen == activeGenId) { delay(300L); streamActive = false; isAiBusy = false; if (vOn) { if (wakeOnly) wakeFollowUpUntil = System.currentTimeMillis() + 15000L; vSt = "듣는중"; sttGo(ctx, true) } else keepAw(ctx, false) } } } finally { wt.cancel(); if (myGen == activeGenId && isThinking) { isThinking = false; streamActive = false; isAiBusy = false; if (vOn) uiP(450L) { sttGo(ctx, true) } } } } }
 val latestSendChat by rememberUpdatedState<(String) -> Unit> { q -> sendChat(q) }; SideEffect { vCb = latestSendChat }
 LaunchedEffect(isAiPage, pendingHomeAiQuery) { if (isAiPage && pendingHomeAiQuery.isNotBlank()) { val hq = pendingHomeAiQuery.trim(); mode = "AI"; sendChat(hq); pendingHomeAiQuery = "" } }
 LaunchedEffect(pendingVoiceSend) { if (pendingVoiceSend.isNotBlank()) { val vq = pendingVoiceSend.trim(); mode = "AI"; sendChat(vq); pendingVoiceSend = "" } }
@@ -326,9 +331,9 @@ val isRemoteApi = aiCfg.apiUrl.isNotBlank() && aiCfg.apiUrl != "local_gguf"
 val preferLiteRt = LiteRtLmBridge.modelMb > 0L && (LiteRtLmBridge.enginePref == "LITERT" || (LiteRtLmBridge.enginePref == "AUTO" && (AiResidentManager.gemmaMb <= 0L || !ProLlamaJni.ready)))
 val engBadgeLb = when {
  isRemoteApi -> "☁️API"
- LiteRtLmBridge.isLoaded -> (if (LiteRtLmBridge.activeBackendLabel == "CPU") "🪶LiteRT-CPU🟢" else "⚡LiteRT-GPU🟢")
+ LiteRtLmBridge.isLoaded -> "🪶LiteRT-CPU🟢"
  ggufResident -> "🦙GGUF🟢"
- preferLiteRt -> (if (LiteRtLmBridge.backendPref == "CPU") "🪶LiteRT-CPU" else "⚡LiteRT-GPU")
+ preferLiteRt -> "🪶LiteRT-CPU"
  AiResidentManager.gemmaMb > 0L -> "🦙GGUF"
  else -> "🤖내장AI"
 }
@@ -383,9 +388,7 @@ ChipBtn(lb, LiteRtLmBridge.enginePref == k, if (k == "LITERT") CA else CG) { Lit
 }
 }
 Row(FMW.horizontalScroll(rememberScrollState()), horizontalArrangement = HS6, verticalAlignment = CV) {
-Text("LiteRT:", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = CW)
-ChipBtn("⚡GPU가속", LiteRtLmBridge.backendPref == "GPU", CG) { LiteRtLmBridge.setBackendPref(ctx, "GPU"); aiMsg = "⚡ LiteRT-LM GPU 가속 우선으로 전환됨" }
-ChipBtn("🪶CPU절전", LiteRtLmBridge.backendPref == "CPU", CW) { LiteRtLmBridge.setBackendPref(ctx, "CPU"); aiMsg = "🪶 LiteRT-LM CPU 절전 모드로 전환됨" }
+Text("LiteRT: CPU 전용", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = CG)
 ChipBtn("🧹RAM반환", false, Color(0xFFF87171)) { releaseAllLocalModels(); System.gc(); aiMsg = "🧹 상주 중인 로컬 모델(GGUF·LiteRT) RAM을 즉시 비웠습니다." }
 ChipBtn("✕", false, CM) { engBarOpen = false }
 }
@@ -501,20 +504,62 @@ aiMsg = "✅ AI 답변을 [$cat] 메모로 저장했습니다."
 }
 }
 }
-Text(m.text, fontSize = ui.bodySp, lineHeight = (ui.bodySp.value + 6).sp, color = if (m.isUser) CW else CW)
+val rawDisp = m.text
+val parsedThink: Triple<String, String, Boolean> = remember(rawDisp, m.isUser) {
+ if (m.isUser) Triple("", rawDisp, false)
+ else if (rawDisp.startsWith("💭 [추론 중...]")) {
+  val th = rawDisp.substringAfter("\n", "").substringBefore("\n\n⏱️").trim()
+  val bd = if (rawDisp.contains("\n\n⏱️")) "\n\n⏱️" + rawDisp.substringAfter("\n\n⏱️") else ""
+  Triple(th, bd, true)
+ } else if (rawDisp.startsWith("💭 [추론 과정]")) {
+  val bodyAfterHdr = rawDisp.substringAfter("\n", "")
+  if (bodyAfterHdr.contains("────────────")) {
+   val th = bodyAfterHdr.substringBefore("────────────").trim()
+   val ans = bodyAfterHdr.substringAfter("────────────").trimStart()
+   Triple(th, ans, false)
+  } else Triple(bodyAfterHdr.trim(), "", false)
+ } else if (rawDisp.contains("<think>")) {
+  val sI = rawDisp.indexOf("<think>")
+  val eI = rawDisp.indexOf("</think>")
+  if (eI > sI) Triple(rawDisp.substring(sI + 7, eI).trim(), (rawDisp.substring(0, sI) + rawDisp.substring(eI + 8)).trim(), false)
+  else Triple(rawDisp.substring(sI + 7).trim(), rawDisp.substring(0, sI).trim(), true)
+ } else Triple("", rawDisp, false)
+}
+if (parsedThink.first.isNotBlank()) {
+ var thinkExpanded by remember(m.id) { mutableStateOf(parsedThink.third) }
+ Surface(
+  color = CS2, shape = RoundedCornerShape(10.dp), border = BorderStroke(0.7.dp, CA.copy(alpha = 0.5f)),
+  modifier = Modifier.fillMaxWidth()
+ ) {
+  Column(Modifier.padding(horizontal = 10.dp, vertical = 7.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+   Row(Modifier.fillMaxWidth().clickable { thinkExpanded = !thinkExpanded }, SB, CV) {
+    Text(if (parsedThink.third) ":ai: 추론 중..." else ":ai: 추론 과정 (${parsedThink.first.length}자)", fontSize = ui.subSp, fontWeight = FontWeight.Bold, color = CA)
+    Text(if (thinkExpanded) "접기 ▲" else "펼치기 ▼", fontSize = ui.subSp, fontWeight = FontWeight.SemiBold, color = CG)
+   }
+   if (thinkExpanded) {
+    Text(parsedThink.first, fontSize = ui.subSp, lineHeight = (ui.subSp.value + 5).sp, color = CM)
+   }
+  }
+ }
+ if (parsedThink.second.isNotBlank()) {
+  Text(parsedThink.second, fontSize = ui.bodySp, lineHeight = (ui.bodySp.value + 6).sp, color = CW)
+ }
+} else {
+ Text(rawDisp, fontSize = ui.bodySp, lineHeight = (ui.bodySp.value + 6).sp, color = CW)
+}
 }
 }
 }
 }
 item(key = "btm_anchor") { Spacer(Modifier.height(4.dp)) }
 }
-if (!nearBottom && chatMsgs.size > 2) {
+if (!nearBottom && chatMsgs.isNotEmpty()) {
 Surface(
 color = CS, shape = RoundedCornerShape(50),
 border = BorderStroke(0.9.dp, CG.copy(alpha = 0.65f)),
-modifier = Modifier.align(Alignment.BottomEnd).padding(bottom = 8.dp, end = 6.dp).clickable { scope.launch { runCatching { chatListState.animateScrollToItem(chatMsgs.size) } } }
+modifier = Modifier.align(Alignment.BottomEnd).padding(bottom = 8.dp, end = 6.dp).clickable { autoFollowScroll = true; scope.launch { runCatching { chatListState.animateScrollToItem(chatMsgs.size) } } }
 ) {
-Text("↓", fontSize = ui.subSp, fontWeight = FontWeight.SemiBold, color = CG, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
+Text("↓ 아래로", fontSize = ui.subSp, fontWeight = FontWeight.SemiBold, color = CG, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
 }
 }
 }

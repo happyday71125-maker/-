@@ -18,16 +18,16 @@ object LiteRtLmBridge {
  @Volatile private var activeConv: Conversation? = null
  var modelName by mutableStateOf("미연결"); var modelMb by mutableStateOf(0L)
  var embedModelName by mutableStateOf("미연결"); var embedModelMb by mutableStateOf(0L)
- var backendPref by mutableStateOf("GPU"); var enginePref by mutableStateOf("AUTO"); var activeBackendLabel by mutableStateOf("대기")
+ var backendPref by mutableStateOf("CPU"); var enginePref by mutableStateOf("AUTO"); var activeBackendLabel by mutableStateOf("대기")
  var isLoaded by mutableStateOf(false); var isEmbedLoaded by mutableStateOf(false)
 
  fun initPrefs(ctx: Context) {
   val sp = ctx.applicationContext.getSharedPreferences("pl_ai_v2_prefs", Context.MODE_PRIVATE)
-  backendPref = sp.getString("litert_backend_pref", "GPU") ?: "GPU"
+  backendPref = "CPU"
   enginePref = sp.getString("local_engine_pref", "AUTO") ?: "AUTO"
   refreshDetected()
  }
- fun setBackendPref(ctx: Context, p: String) { val n = if (p.equals("CPU", true)) "CPU" else "GPU"; backendPref = n; ctx.applicationContext.getSharedPreferences("pl_ai_v2_prefs", 0).edit().putString("litert_backend_pref", n).apply() }
+ fun setBackendPref(ctx: Context, p: String) { backendPref = "CPU"; ctx.applicationContext.getSharedPreferences("pl_ai_v2_prefs", 0).edit().putString("litert_backend_pref", "CPU").apply() }
  fun setEnginePref(ctx: Context, p: String) { val n = when (p.uppercase(Locale.US)) { "LITERT" -> "LITERT"; "GGUF" -> "GGUF"; else -> "AUTO" }; enginePref = n; ctx.applicationContext.getSharedPreferences("pl_ai_v2_prefs", 0).edit().putString("local_engine_pref", n).apply() }
  fun findLocalLiteRt(): File? = listOf(File(baseFilesDir(), "litert_models"), File(baseFilesDir(), "llm_models"), baseFilesDir()).flatMap { it.listFiles()?.toList() ?: emptyList() }.filter { it.isFile && it.length() > 1048576L && (it.name.endsWith(".litertlm", true) || it.name.endsWith(".task", true)) && !isEmbedModelName(it.name) }.maxByOrNull { it.lastModified() }
  fun findLocalEmbedLiteRt(): File? = File(baseFilesDir(), "litert_embed_models").listFiles()?.filter { it.isFile && it.length() > 1048576L && (it.name.endsWith(".litertlm", true) || it.name.endsWith(".task", true)) }?.maxByOrNull { it.lastModified() }
@@ -93,9 +93,9 @@ object LiteRtLmBridge {
   val p = f.absolutePath
   synchronized(engLock) { if (embEngine != null && embLoadedPath == p) return embEngine }
   releaseEmbedNow(); val cDir = appCtxRef?.cacheDir?.absolutePath
-  val order = if (isLoaded && activeBackendLabel == "GPU") listOf("CPU", "GPU") else if (backendPref == "GPU") listOf("CPU", "GPU") else listOf("CPU")
+  val order = listOf("CPU")
   for (be in order) {
-   val ee = runCatching { EmbeddingEngine(EmbeddingEngineConfig(modelPath = p, backend = if (be == "GPU") Backend.GPU() else Backend.CPU(), cacheDir = cDir)).also { it.initialize() } }.getOrNull()
+   val ee = runCatching { EmbeddingEngine(EmbeddingEngineConfig(modelPath = p, backend = Backend.CPU(), cacheDir = cDir)).also { it.initialize() } }.getOrNull()
    if (ee != null) {
     synchronized(engLock) { embEngine = ee; embLoadedPath = p; isEmbedLoaded = true; embedModelName = f.name; embedModelMb = f.length() / 1048576L }
     return ee
@@ -134,8 +134,8 @@ object LiteRtLmBridge {
   val oldE = synchronized(engLock) { val o = engine; engine = null; loadedPath = ""; loadedBe = ""; loadedCtx = 0; isLoaded = false; activeBackendLabel = "대기"; o }
   runCatching { oldE?.close() }
   val cDir = appCtxRef?.cacheDir?.absolutePath
-  for (be in if (want == "GPU") listOf("GPU", "CPU") else listOf("CPU")) {
-   val eng = runCatching { Engine(EngineConfig(modelPath = p, backend = if (be == "GPU") Backend.GPU() else Backend.CPU(), maxNumTokens = c, cacheDir = cDir)).also { it.initialize() } }.getOrNull()
+  for (be in listOf("CPU")) {
+   val eng = runCatching { Engine(EngineConfig(modelPath = p, backend = Backend.CPU(), maxNumTokens = c, cacheDir = cDir)).also { it.initialize() } }.getOrNull()
    if (eng != null) {
     synchronized(engLock) { engine = eng; loadedPath = p; loadedBe = want; loadedCtx = c; isLoaded = true; activeBackendLabel = be; modelName = f.name; modelMb = f.length() / 1048576L }
     return eng to be

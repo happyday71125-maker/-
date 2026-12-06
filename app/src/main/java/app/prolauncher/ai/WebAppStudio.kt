@@ -42,6 +42,8 @@ fun WebAppStudioView(onClose: () -> Unit, onSaveToMemo: (String) -> Unit) {
  var pinnedIds by remember { mutableStateOf(projects.filter { isWebAppPinnedHome(ctx, it.id) }.map { it.id }.toSet()) }
  var codeFontSp by remember { mutableStateOf(sp.getInt("webapp_code_font_v1", 13).coerceIn(10, 22)) }; var reloadTick by remember { mutableStateOf(0) }
  var aiMode by remember { mutableStateOf(sp.getInt("webapp_ai_mode_v1", 0).coerceIn(0, 2)) }; var aiReqMode by remember { mutableStateOf("MODIFY") }; var splitHoriz by remember { mutableStateOf(sp.getBoolean("webapp_split_horiz_v1", false)) }; var floatMin by remember { mutableStateOf(false) }
+ fun setAiModeP(m: Int) { val c = m.coerceIn(0, 2); aiMode = c; sp.edit().putInt("webapp_ai_mode_v1", c).apply() }
+ fun setSplitHorizP(h: Boolean) { splitHoriz = h; sp.edit().putBoolean("webapp_split_horiz_v1", h).apply() }
  var floatX by remember { mutableStateOf(16f) }; var floatY by remember { mutableStateOf(100f) }
  var aiPromptIn by remember { mutableStateOf("") }; var aiAns by remember { mutableStateOf("") }; var aiBusy by remember { mutableStateOf(false) }; var aiJob by remember { mutableStateOf<Job?>(null) }
  var pendingAiHtml by remember { mutableStateOf<String?>(null) }

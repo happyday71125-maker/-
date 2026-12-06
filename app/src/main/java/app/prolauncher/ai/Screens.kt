@@ -526,14 +526,18 @@ val parsedThink: Triple<String, String, Boolean> = remember(rawDisp, m.isUser) {
  } else Triple("", rawDisp, false)
 }
 if (parsedThink.first.isNotBlank()) {
- var thinkExpanded by remember(m.id) { mutableStateOf(parsedThink.third) }
- Surface(
+ var userToggled by remember(m.id) { mutableStateOf(false) }
+  var thinkExpanded by remember(m.id) { mutableStateOf(parsedThink.third || thinkAutoExpand) }
+ LaunchedEffect(parsedThink.third, thinkAutoExpand) {
+  if (!userToggled) thinkExpanded = parsedThink.third || thinkAutoExpand
+ }
+  Surface(
   color = CS2, shape = RoundedCornerShape(10.dp), border = BorderStroke(0.7.dp, CA.copy(alpha = 0.5f)),
   modifier = Modifier.fillMaxWidth()
  ) {
   Column(Modifier.padding(horizontal = 10.dp, vertical = 7.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-   Row(Modifier.fillMaxWidth().clickable { thinkExpanded = !thinkExpanded }, SB, CV) {
-    Text(if (parsedThink.third) ":ai: 추론 중..." else ":ai: 추론 과정 (${parsedThink.first.length}자)", fontSize = ui.subSp, fontWeight = FontWeight.Bold, color = CA)
+   Row(Modifier.fillMaxWidth().clickable { userToggled = true; thinkExpanded = !thinkExpanded }, SB, CV) {
+    Text(if (parsedThink.third) ":ai: 추론 중... (${parsedThink.first.length}자)" else ":ai: 추론 과정 (${parsedThink.first.length}자)", fontSize = ui.subSp, fontWeight = FontWeight.Bold, color = CA)
     Text(if (thinkExpanded) "접기 ▲" else "펼치기 ▼", fontSize = ui.subSp, fontWeight = FontWeight.SemiBold, color = CG)
    }
    if (thinkExpanded) {
@@ -547,7 +551,12 @@ if (parsedThink.first.isNotBlank()) {
 } else {
  Text(rawDisp, fontSize = ui.bodySp, lineHeight = (ui.bodySp.value + 6).sp, color = CW)
 }
-}
+ if (!m.isUser && rawDisp.contains("🛡️반복차단")) {
+ Surface(color = CG.copy(alpha = 0.14f), shape = RoundedCornerShape(8.dp), border = BorderStroke(0.7.dp, CG.copy(alpha = 0.55f))) {
+   Text("🛡️ 반복 루프 감지 · 자동 차단됨", fontSize = (ui.subSp.value - 0.5f).coerceAtLeast(10f).sp, fontWeight = FontWeight.SemiBold, color = CG, modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp))
+ }
+ }
+ }
 }
 }
 }

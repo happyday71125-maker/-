@@ -361,7 +361,12 @@ Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp),
  ChipBtn("추론적용", true, CG) { thinkTokDraft.toIntOrNull()?.let { v -> val nv = setThinkMaxTok(ctx, v); val u = aiCfg.copy(ctxSize = maxOf(aiCfg.ctxSize, nv + 512)); onUpdate(u); saveAiCfg(ctx, u); testReport = "🧠 추론 모드 허용 토큰 ${nv} 저장됨" } }
 }
 Box(Modifier.fillMaxWidth().height(0.8.dp).background(CBDR))
- Text(":refresh: 답변 반복 억제 (Repeat Penalty · 루프 자동 차단): ${String.format(java.util.Locale.US, "%.2f", repPenalty)}", fontSize = ui.subSp, fontWeight = FontWeight.Bold, color = CA)
+ Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = CV) {
+     ChipBtn("추론카드 완료시 접힘(추천)", !thinkAutoExpand, CG) { setThinkAutoExpand(ctx, false); testReport = "🧠 추론 완료 후 추론 카드를 자동으로 접습니다." }
+     ChipBtn("추론카드 펼침 유지", thinkAutoExpand, CA) { setThinkAutoExpand(ctx, true); testReport = "🧠 추론 완료 후에도 추론 카드를 펼친 상태로 유지합니다." }
+    }
+    Box(Modifier.fillMaxWidth().height(0.8.dp).background(CBDR))
+    Text(":refresh: 답변 반복 억제 (GGUF 네이티브 + 실시간 루프 차단): ${String.format(java.util.Locale.US, "%.2f", repPenalty)}", fontSize = ui.subSp, fontWeight = FontWeight.Bold, color = CA)
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = CV) {
         listOf(1.00f to "1.00(끄기)", 1.12f to "⭐1.12(표준추천)", 1.18f to "🛡️1.18(강함)", 1.25f to "🔒1.25(초강력)").forEach { (rv, lb) ->
 ChipBtn(lb, kotlin.math.abs(repPenalty - rv) < 0.02f, if (rv == 1.12f) CG else CA) { val sv = setRepPenalty(ctx, rv); testReport = if (sv <= 1.01f) "🔁 반복 억제 해제됨 (1.00)" else "🔁 반복 억제 ${String.format(java.util.Locale.US, "%.2f", sv)} + 실시간 루프 차단 적용됨" }

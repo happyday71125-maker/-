@@ -165,6 +165,43 @@ fun buildInlineMarkdownAnnotated(raw: String, baseColor: Color): AnnotatedString
         }
     }
 }
+private fun isMdTableSep(line: String): Boolean {
+    val tr = line.trim()
+    if (!tr.contains("-") || !tr.contains("|")) return false
+    val stripped = tr.removePrefix("|").removeSuffix("|")
+    val parts = stripped.split("|").map { it.trim() }
+    if (parts.isEmpty()) return false
+    if (parts.size == 1 && !(tr.startsWith("|") && tr.endsWith("|"))) return false
+    return parts.all { it.matches(Regex("^:?-{2,}:?$")) }
+}
+
+private fun splitMdTableRow(line: String): List<String> {
+    var tr = line.trim()
+    if (tr.startsWith("|")) tr = tr.substring(1)
+    if (tr.endsWith("|") && !tr.endsWith("\\|")) tr = tr.dropLast(1)
+    val out = mutableListOf<String>()
+    val cur = StringBuilder()
+    var i = 0
+    while (i < tr.length) {
+        if (tr[i] == '\\' && i + 1 < tr.length && tr[i + 1] == '|') {
+            cur.append('|'); i += 2
+        } else if (tr[i] == '|') {
+            out.add(cur.toString().trim()); cur.setLength(0); i++
+        } else {
+            cur.append(tr[i]); i++
+        }
+    }
+    out.add(cur.toString().trim())
+    return out
+}
+
+fun hasMarkdownTable(raw: String): Boolean {
+    val lns = raw.lines()
+    for (i in 0 until lns.size - 1) {
+        if (lns[i].contains("|") && isMdTableSep(lns[i + 1])) return true
+    }
+    return false
+}
 
 @Composable
 fun MarkdownRenderedView(
@@ -209,6 +246,86 @@ fun MarkdownRenderedView(
                     }
                 }
                 idx++
+                continue
+            }
+            if (tr.contains("|") && idx + 1 < lines.size && isMdTableSep(lines[idx + 1])) {
+                val hdrCells = splitMdTableRow(tr)
+                val sepCells = splitMdTableRow(lines[idx + 1])
+                val bodyRows = mutableListOf<List<String>>()
+                idx += 2
+                while (idx < lines.size) {
+                    val rTr = lines[idx].trim()
+                    if (rTr.isEmpty() || !rTr.contains("|")) break
+                    if (isMdTableSep(rTr)) { idx++; continue }
+                    bodyRows.add(splitMdTableRow(rTr))
+                    idx++
+                }
+                val colCount = maxOf(hdrCells.size, sepCells.size, bodyRows.maxOfOrNull { it.size } ?: 0).coerceAtLeast(1)
+                val aligns = List(colCount) { c ->
+                    val spc = sepCells.getOrNull(c)?.trim() ?: ""
+                    when {
+                        spc.startsWith(":") && spc.endsWith(":") -> androidx.compose.ui.text.style.TextAlign.Center
+                        spc.endsWith(":") -> androidx.compose.ui.text.style.TextAlign.End
+                        else -> androidx.compose.ui.text.style.TextAlign.Start
+                    }
+                }
+                val colWidths = List(colCount) { c ->
+                    val hLen = hdrCells.getOrNull(c)?.length ?: 0
+                    val bLen = bodyRows.maxOfOrNull { row -> row.getOrNull(c)?.length ?: 0 } ?: 0
+                    val maxCh = maxOf(hLen, bLen, 4)
+                    ((maxCh * (bodySp * 0.62f)) + 26f).coerceIn(78f, 220f).dp
+                }
+                val cellSp = (bodySp - 1.5f).coerceAtLeast(11f)
+                Surface(
+                    color = CS2,
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(0.9.dp, CBDR),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Box(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+                        Column(Modifier.width(IntrinsicSize.Max)) {
+                            Row(
+                                Modifier.fillMaxWidth().background(CA.copy(alpha = 0.16f)).height(IntrinsicSize.Min),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                for (c in 0 until colCount) {
+                                    if (c > 0) Box(Modifier.width(0.7.dp).fillMaxHeight().background(CBDR))
+                                    Box(Modifier.width(colWidths[c]).padding(horizontal = 9.dp, vertical = 7.dp)) {
+                                        Text(
+                                            buildInlineMarkdownAnnotated(hdrCells.getOrNull(c) ?: "", CG),
+                                            fontSize = cellSp.sp,
+                                            lineHeight = (cellSp * 1.38f).sp,
+                                            fontWeight = FontWeight.Bold,
+                                            textAlign = aligns[c],
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                    }
+                                }
+                            }
+                            Box(Modifier.fillMaxWidth().height(1.dp).background(CG.copy(alpha = 0.45f)))
+                            bodyRows.forEachIndexed { rIdx, rowCells ->
+                                if (rIdx > 0) Box(Modifier.fillMaxWidth().height(0.6.dp).background(CBDR.copy(alpha = 0.7f)))
+                                Row(
+                                    Modifier.fillMaxWidth().background(if (rIdx % 2 == 1) CS.copy(alpha = 0.45f) else Color.Transparent).height(IntrinsicSize.Min),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    for (c in 0 until colCount) {
+                                        if (c > 0) Box(Modifier.width(0.7.dp).fillMaxHeight().background(CBDR.copy(alpha = 0.7f)))
+                                        Box(Modifier.width(colWidths[c]).padding(horizontal = 9.dp, vertical = 6.dp)) {
+                                            Text(
+                                                buildInlineMarkdownAnnotated(rowCells.getOrNull(c) ?: "", CW),
+                                                fontSize = cellSp.sp,
+                                                lineHeight = (cellSp * 1.42f).sp,
+                                                textAlign = aligns[c],
+                                                modifier = Modifier.fillMaxWidth()
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
                 continue
             }
             when {
@@ -725,9 +842,12 @@ fun MarkdownWriterView(
         bodyTfv = TextFieldValue(s, TextRange(s.length))
         sp.edit().putString("writer_active_draft_v1", s).apply()
     }
-    var viewMode by remember { mutableStateOf(0) } // 0: 편집, 1: 미리보기, 2: 동시보기
-    var aiMode by remember { mutableStateOf(0) }   // 0: OFF, 1: 화면분할, 2: 플로팅(드래그 창이동)
-    var splitHorizontal by remember { mutableStateOf(false) } // false: 상하분할, true: 좌우분할
+    var viewMode by remember { mutableStateOf(sp.getInt("writer_view_mode_v1", 0).coerceIn(0, 2)) } // 0: 편집, 1: 미리보기, 2: 동시보기
+    var aiMode by remember { mutableStateOf(sp.getInt("writer_ai_mode_v1", 0).coerceIn(0, 2)) }   // 0: OFF, 1: 화면분할, 2: 플로팅(드래그 창이동)
+    var splitHorizontal by remember { mutableStateOf(sp.getBoolean("writer_split_horiz_v1", false)) } // false: 상하분할, true: 
+    fun setViewModeP(m: Int) { val c = m.coerceIn(0, 2); viewMode = c; sp.edit().putInt("writer_view_mode_v1", c).apply() }
+    fun setAiModeP(m: Int) { val c = m.coerceIn(0, 2); aiMode = c; sp.edit().putInt("writer_ai_mode_v1", c).apply() }
+    fun setSplitHorizP(h: Boolean) { splitHorizontal = h; sp.edit().putBoolean("writer_split_horiz_v1", h).apply() }
     var floatMin by remember { mutableStateOf(false) }
     var floatX by remember { mutableStateOf(16f) }
     var floatY by remember { mutableStateOf(96f) }
@@ -1050,8 +1170,8 @@ fun MarkdownWriterView(
                                 statusMsg = "✅ 작성한 문서를 메모장에도 저장했습니다!"
                             }
                         }
-                        "SPLIT_AI" -> ChipBtn("◫", aiMode == 1, CG) { aiMode = if (aiMode == 1) 0 else 1 }
-                        "FLOAT_AI" -> ChipBtn("🪟", aiMode == 2, CA) { aiMode = if (aiMode == 2) 0 else 2; floatMin = false }
+                        "SPLIT_AI" -> ChipBtn("◫", aiMode == 1, CG) { setAiModeP(if (aiMode == 1) 0 else 1) }
+                        "FLOAT_AI" -> ChipBtn("🪟", aiMode == 2, CA) { setAiModeP(if (aiMode == 2) 0 else 2); floatMin = false }
                         else -> Unit
                     }
                 }
@@ -1142,7 +1262,7 @@ fun MarkdownWriterView(
                             onToggleFontBar = { fontBarOpen = !fontBarOpen },
                             onChangeFontSp = ::setWriterFont,
                             viewMode = viewMode,
-                            onSetViewMode = { viewMode = it },
+                            onSetViewMode = { setViewModeP(it) },
                             writerDictOn = writerDictOn,
                             onToggleDict = { if (ctx.checkSelfPermission("android.permission.RECORD_AUDIO") == 0) startWriterDict() else writerMicPerm.launch("android.permission.RECORD_AUDIO") },
                             onInsertSyntax = { p, s, ls -> insertMdSyntax(p, s, ls) },
@@ -1160,9 +1280,9 @@ fun MarkdownWriterView(
                                 Row(Modifier.fillMaxWidth().background(CS2).padding(horizontal = 10.dp, vertical = 6.dp), SB, CV) {
                                     Text("🦙 화면분할 AI (좌우)", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = CG)
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = CV) {
-                                        Text("↕상하", fontSize = 11.sp, color = CW, modifier = Modifier.clickable { splitHorizontal = false })
-                                        Text("🪟플로팅", fontSize = 11.sp, color = CA, modifier = Modifier.clickable { aiMode = 2 })
-                                        Text("✕", fontSize = 11.sp, color = CM, modifier = Modifier.clickable { aiMode = 0 })
+                                        Text("↕상하", fontSize = 11.sp, color = CW, modifier = Modifier.clickable { setSplitHorizP(false) })
+                                        Text("🪟플로팅", fontSize = 11.sp, color = CA, modifier = Modifier.clickable { setAiModeP(2) })
+                                        Text("✕", fontSize = 11.sp, color = CM, modifier = Modifier.clickable { setAiModeP(0) })
                                     }
                                 }
                                 WriterAiAssistantContent(
@@ -1186,7 +1306,7 @@ fun MarkdownWriterView(
                             onToggleFontBar = { fontBarOpen = !fontBarOpen },
                             onChangeFontSp = ::setWriterFont,
                             viewMode = viewMode,
-                            onSetViewMode = { viewMode = it },
+                            onSetViewMode = { setViewModeP(it) },
                             writerDictOn = writerDictOn,
                             onToggleDict = { if (ctx.checkSelfPermission("android.permission.RECORD_AUDIO") == 0) startWriterDict() else writerMicPerm.launch("android.permission.RECORD_AUDIO") },
                             onInsertSyntax = { p, s, ls -> insertMdSyntax(p, s, ls) },
@@ -1204,9 +1324,9 @@ fun MarkdownWriterView(
                                 Row(Modifier.fillMaxWidth().background(CS2).padding(horizontal = 10.dp, vertical = 6.dp), SB, CV) {
                                     Text("🦙 화면분할 AI 도우미 (상하)", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = CG)
                                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = CV) {
-                                        Text("↔좌우분할", fontSize = 11.sp, color = CW, modifier = Modifier.clickable { splitHorizontal = true })
-                                        Text("🪟플로팅전환", fontSize = 11.sp, color = CA, modifier = Modifier.clickable { aiMode = 2 })
-                                        Text("✕닫기", fontSize = 11.sp, color = CM, modifier = Modifier.clickable { aiMode = 0 })
+                                        Text("↔좌우분할", fontSize = 11.sp, color = CW, modifier = Modifier.clickable { setSplitHorizP(true) })
+                                        Text("🪟플로팅전환", fontSize = 11.sp, color = CA, modifier = Modifier.clickable { setAiModeP(2) })
+                                        Text("✕닫기", fontSize = 11.sp, color = CM, modifier = Modifier.clickable { setAiModeP(0) })
                                     }
                                 }
                                 WriterAiAssistantContent(
@@ -1230,7 +1350,7 @@ fun MarkdownWriterView(
                     onToggleFontBar = { fontBarOpen = !fontBarOpen },
                     onChangeFontSp = ::setWriterFont,
                     viewMode = viewMode,
-                    onSetViewMode = { viewMode = it },
+                    onSetViewMode = { setViewModeP(it) },
                     writerDictOn = writerDictOn,
                     onToggleDict = { if (ctx.checkSelfPermission("android.permission.RECORD_AUDIO") == 0) startWriterDict() else writerMicPerm.launch("android.permission.RECORD_AUDIO") },
                     onInsertSyntax = { p, s, ls -> insertMdSyntax(p, s, ls) },
@@ -1271,9 +1391,9 @@ fun MarkdownWriterView(
                     ) {
                         Text("✥ 이동 · 🦙 플로팅 AI", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = CA, maxLines = 1)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = CV) {
-                            if (!floatMin) Text("◫분할", fontSize = 11.sp, color = CG, modifier = Modifier.clickable { aiMode = 1 })
+                            if (!floatMin) Text("◫분할", fontSize = 11.sp, color = CG, modifier = Modifier.clickable { setAiModeP(1) })
                             Text(if (floatMin) "🔼펼침" else "🗕접기", fontSize = 11.sp, color = CW, modifier = Modifier.clickable { floatMin = !floatMin })
-                            Text("✕", fontSize = 11.sp, color = Color(0xFFF87171), modifier = Modifier.clickable { aiMode = 0 })
+                            Text("✕", fontSize = 11.sp, color = Color(0xFFF87171), modifier = Modifier.clickable { setAiModeP(0) })
                         }
                     }
                     if (!floatMin) {

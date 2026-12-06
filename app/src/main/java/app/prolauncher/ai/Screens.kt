@@ -546,10 +546,12 @@ if (parsedThink.first.isNotBlank()) {
   }
  }
  if (parsedThink.second.isNotBlank()) {
-  Text(parsedThink.second, fontSize = ui.bodySp, lineHeight = (ui.bodySp.value + 6).sp, color = CW)
+  if (!m.isUser && hasMarkdownTable(parsedThink.second)) MarkdownRenderedView(parsedThink.second, bodySp = ui.bodySp.value, modifier = Modifier.fillMaxWidth())
+   else Text(parsedThink.second, fontSize = ui.bodySp, lineHeight = (ui.bodySp.value + 6).sp, color = CW)
  }
 } else {
- Text(rawDisp, fontSize = ui.bodySp, lineHeight = (ui.bodySp.value + 6).sp, color = CW)
+if (!m.isUser && hasMarkdownTable(rawDisp)) MarkdownRenderedView(rawDisp, bodySp = ui.bodySp.value, modifier = Modifier.fillMaxWidth())
+  else Text(rawDisp, fontSize = ui.bodySp, lineHeight = (ui.bodySp.value + 6).sp, color = CW)
 }
  if (!m.isUser && rawDisp.contains("🛡️반복차단")) {
  Surface(color = CG.copy(alpha = 0.14f), shape = RoundedCornerShape(8.dp), border = BorderStroke(0.7.dp, CG.copy(alpha = 0.55f))) {

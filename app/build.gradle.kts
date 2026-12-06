@@ -11,8 +11,8 @@ android {
         applicationId = "app.prolauncher.ai.v3"
         minSdk = 26
         targetSdk = 34
-       versionCode = (System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()?.let { 132000 + it } ?: 132000)
-        versionName = "0.0.32"
+       versionCode = (System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()?.let { 133000 + it } ?: 133000)
+        versionName = "0.0.33"
     }
     if (file("fixed.keystore").let { it.exists() && it.length() > 100L }) {
         signingConfigs { getByName("debug") { storeFile = file("fixed.keystore") } }

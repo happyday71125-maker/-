@@ -41,7 +41,7 @@ fun WebAppStudioView(onClose: () -> Unit, onSaveToMemo: (String) -> Unit) {
  var webCtx by remember { mutableStateOf(if (syncGlobalCtx) aiCfg.ctxSize.coerceIn(1024, 32768) else sp.getInt("webapp_ai_ctx_size_v1", 8192).coerceIn(1024, 32768)) }
  var pinnedIds by remember { mutableStateOf(projects.filter { isWebAppPinnedHome(ctx, it.id) }.map { it.id }.toSet()) }
  var codeFontSp by remember { mutableStateOf(sp.getInt("webapp_code_font_v1", 13).coerceIn(10, 22)) }; var reloadTick by remember { mutableStateOf(0) }
- var aiMode by remember { mutableStateOf(0) }; var aiReqMode by remember { mutableStateOf("MODIFY") }; var splitHoriz by remember { mutableStateOf(false) }; var floatMin by remember { mutableStateOf(false) }
+ var aiMode by remember { mutableStateOf(sp.getInt("webapp_ai_mode_v1", 0).coerceIn(0, 2)) }; var aiReqMode by remember { mutableStateOf("MODIFY") }; var splitHoriz by remember { mutableStateOf(sp.getBoolean("webapp_split_horiz_v1", false)) }; var floatMin by remember { mutableStateOf(false) }
  var floatX by remember { mutableStateOf(16f) }; var floatY by remember { mutableStateOf(100f) }
  var aiPromptIn by remember { mutableStateOf("") }; var aiAns by remember { mutableStateOf("") }; var aiBusy by remember { mutableStateOf(false) }; var aiJob by remember { mutableStateOf<Job?>(null) }
  var pendingAiHtml by remember { mutableStateOf<String?>(null) }
@@ -164,7 +164,7 @@ fun WebAppStudioView(onClose: () -> Unit, onSaveToMemo: (String) -> Unit) {
   if (ctx.checkSelfPermission("android.permission.RECORD_AUDIO") != 0) {
   voiceMicPerm.launch("android.permission.RECORD_AUDIO")
  } else {
-if (aiMode == 0) aiMode = 1
+if (aiMode == 0) setAiModeP(1)
 floatMin = false; voiceCodingOn = true
 statusMsg = ":mic: 보이스 코딩 듣는 중 · '${vSendWord}' 말하면 즉시 코딩 전송!"
 startOneShotDictation(
@@ -264,7 +264,7 @@ WebHBar {
        ChipBtn("◫ 동시보기", viewMode == 2, CA) { setModeP(2) }
       }
       "VOICE" -> ChipBtn(if (voiceCodingOn) ":rec: 보이스 코딩 중" else ":mic: 보이스 코딩", voiceCodingOn, if (voiceCodingOn) Color(0xFFEF4444) else CG) { toggleVoiceCoding() }
-      "AI_EDIT" -> ChipBtn("🔧 AI 수정요청", aiMode != 0 && aiReqMode == "MODIFY", CG) { aiReqMode = "MODIFY"; if (aiMode == 0) aiMode = 1; floatMin = false; statusMsg = "🔧 아래 AI 입력창에 원하는 코드 수정사항을 적어주세요." }
+      "AI_EDIT" -> ChipBtn("🔧 AI 수정요청", aiMode != 0 && aiReqMode == "MODIFY", CG) { aiReqMode = "MODIFY"; if (aiMode == 0) setAiModeP(1); floatMin = false; statusMsg = "🔧 아래 AI 입력창에 원하는 코드 수정사항을 적어주세요." }
       "PIN" -> ChipBtn(if (curPinned) "📌 홈고정됨" else "📌 홈고정", curPinned, if (curPinned) CG else CA) {
        saveApp()
        val nowPin = toggleWebAppPinnedHome(ctx, curAppId, titleTfv.text.trim().ifEmpty { "내 웹앱" }, curIcon)
@@ -286,11 +286,11 @@ WebHBar {
        ChipBtn("🔄 새로고침", false, CW) { lastJsErr = ""; reloadTick++ }
       }
       "AI_WIN" -> {
-       ChipBtn("◫ 분할AI", aiMode == 1, CG) { aiMode = if (aiMode == 1) 0 else 1 }
-       ChipBtn("🪟 플로팅AI", aiMode == 2, CA) { aiMode = if (aiMode == 2) 0 else 2; floatMin = false }
+       ChipBtn("◫ 분할AI", aiMode == 1, CG) { setAiModeP(if (aiMode == 1) 0 else 1) }
+       ChipBtn("🪟 플로팅AI", aiMode == 2, CA) { setAiModeP(if (aiMode == 2) 0 else 2); floatMin = false }
       }
       else -> {
-       ChipBtn("➕ 새웹앱", false, CW) { saveApp(); curAppId = System.currentTimeMillis(); titleTfv = TextFieldValue("새 웹앱", TextRange(4)); setCode(STARTER_HTML); pendingAiHtml = null; prevCodeBackup = null; aiReqMode = "NEW"; reloadTick++; setModeP(2); if (aiMode == 0) aiMode = 1; statusMsg = "✨ 새로 만들 웹앱 설명을 입력창에 적고 [제작요청 ↑]을 눌러주세요." }
+       ChipBtn("➕ 새웹앱", false, CW) { saveApp(); curAppId = System.currentTimeMillis(); titleTfv = TextFieldValue("새 웹앱", TextRange(4)); setCode(STARTER_HTML); pendingAiHtml = null; prevCodeBackup = null; aiReqMode = "NEW"; reloadTick++; setModeP(2); if (aiMode == 0) setAiModeP(1); statusMsg = "✨ 새로 만들 웹앱 설명을 입력창에 적고 [제작요청 ↑]을 눌러주세요." }
        ChipBtn("📥 .html열기", false, CW) { htmlImport.launch(arrayOf("text/html", "text/*", "*/*")) }
        ChipBtn("⬇️ .html저장", false, CG) { htmlExport.launch((titleTfv.text.trim().ifEmpty { "webapp" }) + ".html") }
        ChipBtn("📤 메모보관", false, CM) { onSaveToMemo("🌐 [웹앱: ${titleTfv.text.trim()}]\n```html\n${codeTfv.text.take(1500)}\n```"); statusMsg = "✅ 메모 탭에 저장됨" }
@@ -323,7 +323,7 @@ Surface(color = Color(0xFFEF4444).copy(alpha = 0.18f), modifier = Modifier.fillM
 Row(Modifier.padding(horizontal = 8.dp, vertical = 5.dp), SB, CV) {
 Text("🚨 JS오류: ${lastJsErr.take(75)}", fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = Color(0xFFFCA5A5), maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
 Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = CV) {
-ChipBtn("🩺 AI 자동수정", true, CA) { if (aiMode == 0) aiMode = 1; aiReqMode = "PATCH"; launchAi("PATCH", "다음 JavaScript 실행 오류를 정확히 수정하세요: $lastJsErr") }
+ChipBtn("🩺 AI 자동수정", true, CA) { if (aiMode == 0) setAiModeP(1); aiReqMode = "PATCH"; launchAi("PATCH", "다음 JavaScript 실행 오류를 정확히 수정하세요: $lastJsErr") }
 Text("✕", fontSize = 11.sp, color = CM, modifier = Modifier.clickable { lastJsErr = "" }.padding(4.dp))
 }
 }
@@ -349,9 +349,9 @@ LiveWebAppRunner(codeTfv.text, reloadTick, Modifier.weight(1f).fillMaxWidth()) {
       Row(Modifier.fillMaxWidth().background(CS2).padding(horizontal = 10.dp, vertical = 6.dp), SB, CV) {
        Text("🦙 웹앱 AI (${if (aiReqMode == "NEW") "새제작" else "수정"} · ${maxTok}t)", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = CG)
        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = CV) {
-        Text(if (splitHoriz) "↕상하" else "↔좌우", fontSize = 10.sp, color = CA, modifier = Modifier.clickable { splitHoriz = !splitHoriz })
-        Text("🪟플로팅", fontSize = 10.sp, color = CW, modifier = Modifier.clickable { aiMode = 2; floatMin = false })
-        Text("✕", fontSize = 11.sp, color = CM, modifier = Modifier.clickable { aiMode = 0 })
+        Text(if (splitHoriz) "↕상하" else "↔좌우", fontSize = 10.sp, color = CA, modifier = Modifier.clickable { setSplitHorizP(!splitHoriz) })
+        Text("🪟플로팅", fontSize = 10.sp, color = CW, modifier = Modifier.clickable { setAiModeP(2); floatMin = false })
+        Text("✕", fontSize = 11.sp, color = CM, modifier = Modifier.clickable { setAiModeP(0) })
        }
       }
       aiBody()
@@ -370,9 +370,9 @@ LiveWebAppRunner(codeTfv.text, reloadTick, Modifier.weight(1f).fillMaxWidth()) {
      Row(Modifier.fillMaxWidth().background(CS2).pointerInput(maxWPx, maxHPx, floatWPx, floatHPx) { detectDragGestures { ch, d -> ch.consume(); floatX = (floatX + d.x).coerceIn(4f, (maxWPx - floatWPx - 4f).coerceAtLeast(4f)); floatY = (floatY + d.y).coerceIn(8f, (maxHPx - floatHPx - 8f).coerceAtLeast(8f)) } }.padding(horizontal = 10.dp, vertical = 8.dp), SB, CV) {
       Text("✥ 드래그 · 🦙 웹앱 AI (${if (aiReqMode == "NEW") "새제작" else "수정"} · ${maxTok}t)", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = CA)
       Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = CV) {
-       Text("◫분할", fontSize = 10.sp, color = CG, modifier = Modifier.clickable { aiMode = 1 })
+       Text("◫분할", fontSize = 10.sp, color = CG, modifier = Modifier.clickable { setAiModeP(1) })
        Text(if (floatMin) "🔼펼침" else "🔽접기", fontSize = 10.sp, color = CW, modifier = Modifier.clickable { floatMin = !floatMin })
-       Text("✕", fontSize = 11.sp, color = Color(0xFFF87171), modifier = Modifier.clickable { aiMode = 0 })
+       Text("✕", fontSize = 11.sp, color = Color(0xFFF87171), modifier = Modifier.clickable { setAiModeP(0) })
       }
      }
      if (!floatMin) aiBody()

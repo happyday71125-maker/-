@@ -93,6 +93,7 @@ fun MarkdownGuideContent(onInsertSample: ((String) -> Unit)? = null) {
                 "• 인라인 코드: `변수명` 처럼 백틱(`) 1개로 감쌉니다.\n" +
                 "• 코드 블록: 위아래 줄에 ``` (백틱 3개)를 넣어 여러 줄 코드를 감쌉니다.\n" +
                 "• 가로 구분선: 빈 줄에 --- (하이픈 3개) 입력\n" +
+                "• 표 만들기: 툴바 [📊표] 버튼 또는 줄에 /표, /표4x3, /table 입력 후 엔터\n" +
                 "• 글자 크기: 상단 [🔤포인트] 또는 툴바 [🔤-/🔤+]로 12~32pt 조절",
             fontSize = 12.sp,
             lineHeight = 18.sp,
@@ -201,6 +202,16 @@ fun hasMarkdownTable(raw: String): Boolean {
         if (lns[i].contains("|") && isMdTableSep(lns[i + 1])) return true
     }
     return false
+}
+
+fun buildMdTableTemplate(cols: Int = 3, rows: Int = 2, align: Int = 0): String {
+    val c = cols.coerceIn(2, 8)
+    val r = rows.coerceIn(1, 15)
+    val sep = when (align) { 1 -> ":---:"; 2 -> "---:"; else -> "---" }
+    val hdr = (1..c).joinToString(" | ", "| ", " |") { "항목$it" }
+    val div = (1..c).joinToString(" | ", "| ", " |") { sep }
+    val body = (1..r).joinToString("\n") { ri -> (1..c).joinToString(" | ", "| ", " |") { ci -> "내용$ri-$ci" } }
+    return "$hdr\n$div\n$body"
 }
 
 @Composable
@@ -690,6 +701,10 @@ fun WriterEditorWorkspacePane(
     onBodyTfvChange: (TextFieldValue) -> Unit,
     onSetBodyRaw: (String) -> Unit
 ) {
+    var tableDlgOpen by remember { mutableStateOf(false) }
+    var tblCols by remember { mutableStateOf(3) }
+    var tblRows by remember { mutableStateOf(2) }
+    var tblAlign by remember { mutableStateOf(0) }
     val editTextStyle = remember(writerFontSp) {
         TextStyle(
             fontSize = writerFontSp.sp,
@@ -727,6 +742,7 @@ fun WriterEditorWorkspacePane(
                     else -> {
                         ChipBtn("> 인용", false, CW) { onInsertSyntax("> ", "", true) }
                         ChipBtn("`코드`", false, CW) { onInsertSyntax("`", "`", false) }
+                        ChipBtn("📊표", false, CA) { tableDlgOpen = true }
                         ChipBtn("---선", false, CM) { onInsertSyntax("\n---\n", "", false) }
                     }
                 }
@@ -785,6 +801,52 @@ fun WriterEditorWorkspacePane(
                     modifier = Modifier.weight(0.55f).fillMaxWidth()
                 )
             }
+        }
+        if (tableDlgOpen) {
+            AlertDialog(
+                onDismissRequest = { tableDlgOpen = false },
+                containerColor = CS,
+                title = { Text("📊 마크다운 표 만들기", fontSize = ui.titleSp, fontWeight = FontWeight.Bold, color = CG) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("원클릭 프리셋 또는 열·행 수를 선택해 바로 삽입하세요. (편집창에서 /표 또는 /표4x3 + 엔터도 지원)", fontSize = ui.subSp, color = CM)
+                        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = CV) {
+                            listOf(Triple(2, 2, "2×2"), Triple(3, 2, "3×3(추천)"), Triple(4, 3, "4×4"), Triple(4, 5, "4×6")).forEach { (cc, rr, lb) ->
+                                ChipBtn(lb, tblCols == cc && tblRows == rr, CG) { tblCols = cc; tblRows = rr }
+                            }
+                        }
+                        Row(Modifier.fillMaxWidth(), SB, CV) {
+                            Text("열(가로 칸): ${tblCols}열", fontSize = ui.bodySp, fontWeight = FontWeight.SemiBold, color = CW)
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = CV) {
+                                ChipBtn("−", false, CM) { tblCols = (tblCols - 1).coerceAtLeast(2) }
+                                ChipBtn("+", false, CA) { tblCols = (tblCols + 1).coerceAtMost(8) }
+                            }
+                        }
+                        Row(Modifier.fillMaxWidth(), SB, CV) {
+                            Text("데이터 행: ${tblRows}행 (+헤더 1행)", fontSize = ui.bodySp, fontWeight = FontWeight.SemiBold, color = CW)
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = CV) {
+                                ChipBtn("−", false, CM) { tblRows = (tblRows - 1).coerceAtLeast(1) }
+                                ChipBtn("+", false, CA) { tblRows = (tblRows + 1).coerceAtMost(15) }
+                            }
+                        }
+                        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = CV) {
+                            listOf(0 to "왼쪽 정렬", 1 to "가운데 정렬", 2 to "오른쪽 정렬").forEach { (al, lb) ->
+                                ChipBtn(lb, tblAlign == al, CA) { tblAlign = al }
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            onInsertSyntax("\n" + buildMdTableTemplate(tblCols, tblRows, tblAlign) + "\n", "", false)
+                            tableDlgOpen = false
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = CG, contentColor = CON_ACCENT)
+                    ) { Text("표 삽입") }
+                },
+                dismissButton = { TextButton(onClick = { tableDlgOpen = false }) { Text("취소", color = CM) } }
+            )
         }
     }
 }
@@ -1004,6 +1066,15 @@ fun MarkdownWriterView(
         if (cur > 0 && newTx[cur - 1] == '\n' && newTx.count { it == '\n' } == oldTx.count { it == '\n' } + 1) {
             val ls = newTx.lastIndexOf('\n', (cur - 2).coerceAtLeast(0)) + 1
             val prevLn = if (cur - 1 >= ls) newTx.substring(ls, cur - 1).trimStart() else ""
+            val tblCmd = Regex("^/(?:표|table)(?:\\s*(\\d+)(?:\\s*[xX×,\\s]\\s*(\\d+))?)?$", RegexOption.IGNORE_CASE).matchEntire(prevLn.trim())
+            if (tblCmd != null) {
+                val cCnt = tblCmd.groupValues[1].toIntOrNull()?.coerceIn(2, 8) ?: 3
+                val rCnt = tblCmd.groupValues[2].toIntOrNull()?.coerceIn(1, 15) ?: 2
+                val tblMd = buildMdTableTemplate(cCnt, rCnt, 0) + "\n"
+                val res = newTx.substring(0, ls) + tblMd + newTx.substring(cur)
+                sp.edit().putString("writer_active_draft_v1", res).apply()
+                return TextFieldValue(res, TextRange((ls + 2).coerceIn(0, res.length)))
+            }
             when {
                 prevLn == "- [ ]" || prevLn == "-" || prevLn == "*" || prevLn == ">" -> {
                     val cl = newTx.substring(0, ls) + newTx.substring(cur)

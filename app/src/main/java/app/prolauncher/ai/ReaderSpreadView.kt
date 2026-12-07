@@ -1704,11 +1704,9 @@ else { Button(onClick = { val q = readerAiQ.trim(); if (q.isNotEmpty()) { val t 
                                     renderHalfSpread(vIdx + 1, true, true)
                                 }
                             } else {
-                                val aIdx = if (turnDir > 0) vIdx else (vIdx - 2).coerceAtLeast(0)
+                                 val aIdx = if (turnDir > 0) vIdx else (vIdx - 2).coerceAtLeast(0)
                                 val bIdx = if (turnDir > 0) (vIdx + 2) else vIdx
-                                val flipP = if (turnDir > 0) rawP else (1f - rawP)
-                                val halfLeafW = renderColW + (spineW / 2f)
-                                val cosProj = kotlin.math.abs(kotlin.math.cos(flipP * 3.1415927f)).coerceIn(0f, 1f)
+                                val curlP = if (turnDir > 0) rawP else (1f - rawP)
                                 Box(Modifier.fillMaxSize()) {
                                     Row(
                                         Modifier
@@ -1716,78 +1714,119 @@ else { Button(onClick = { val q = readerAiQ.trim(); if (q.isNotEmpty()) { val t 
                                             .padding(horizontal = outerPad),
                                         verticalAlignment = Alignment.Top
                                     ) {
-                                        Box(Modifier.width(renderColW).fillMaxHeight().drawWithContent {
-                                            drawContent()
-                                            if (flipP > 0.5f) {
-                                                val shW = (size.width * (cosProj + 0.12f)).coerceIn(0f, size.width)
-                                                val stX = (size.width - shW).coerceAtLeast(0f)
-                                                val pk = ((1f - flipP) * 2f * 0.26f).coerceIn(0.05f, 0.26f)
-                                                drawRect(brush = Brush.horizontalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = pk * 0.55f), Color.Black.copy(alpha = pk)), startX = stX, endX = size.width), topLeft = Offset(stX, 0f), size = Size(size.width - stX, size.height))
-                                            }
-                                        }) {
-                                            renderHalfSpread(aIdx, false, false)
-                                        }
+                                        renderHalfSpread(bIdx, false, false)
                                         renderCenterSpine()
-                                        Box(Modifier.width(renderColW).fillMaxHeight().drawWithContent {
-                                            drawContent()
-                                            if (flipP < 0.5f) {
-                                                val shW = (size.width * (cosProj + 0.12f)).coerceIn(0f, size.width)
-                                                val pk = (flipP * 2f * 0.26f).coerceIn(0.05f, 0.26f)
-                                                drawRect(brush = Brush.horizontalGradient(listOf(Color.Black.copy(alpha = pk), Color.Black.copy(alpha = pk * 0.55f), Color.Transparent), startX = 0f, endX = shW), topLeft = Offset.Zero, size = Size(shW, size.height))
+                                        renderHalfSpread(bIdx + 1, true, false)
+                                    }
+                                    Box(
+                                        Modifier
+                                            .fillMaxSize()
+                                            .drawWithContent {
+                                                val w = size.width; val h = size.height
+                                                val sinCurve = kotlin.math.sin(curlP * 3.1415927f).coerceIn(0f, 1f)
+                                                val pivotBias = (curlTouchYRatio - 0.5f) * 2f
+                                                val touchY = (h * curlTouchYRatio).coerceIn(h * 0.08f, h * 0.92f)
+                                                val tiltPx = w * (if (curlDepthIdx == 2) 0.24f else if (curlDepthIdx == 0) 0.12f else 0.18f) * sinCurve * pivotBias
+                                                val bowPx = w * 0.048f * sinCurve
+                                                val foldMid = (w * (1f - curlP) - bowPx).coerceIn(0f, w)
+                                                val foldTop = (w * (1f - curlP) + tiltPx).coerceIn(0f, w)
+                                                val foldBot = (w * (1f - curlP) - tiltPx).coerceIn(0f, w)
+                                                val flapW = (w * (curlFlapRatio * 1.05f) * sinCurve).coerceIn(0f, w * 0.24f)
+                                                val flapTop = (foldTop - flapW * (1f - pivotBias * 0.25f)).coerceIn(0f, w)
+                                                val flapMid = (foldMid - flapW).coerceIn(0f, w)
+                                                val flapBot = (foldBot - flapW * (1f + pivotBias * 0.25f)).coerceIn(0f, w)
+                                                val frontPath = Path().apply {
+                                                    moveTo(0f, 0f)
+                                                    lineTo(flapTop, 0f)
+                                                    quadraticBezierTo(flapMid, touchY, flapBot, h)
+                                                    lineTo(0f, h)
+                                                    close()
+                                                }
+                                                clipPath(frontPath) {
+                                                    this@drawWithContent.drawContent()
+                                                    val innerShW = (16.dp.toPx() * sinCurve).coerceAtLeast(1f)
+                                                    val innerPath = Path().apply {
+                                                        moveTo((flapTop - innerShW).coerceAtLeast(0f), 0f)
+                                                        lineTo(flapTop, 0f)
+                                                        quadraticBezierTo(flapMid, touchY, flapBot, h)
+                                                        lineTo((flapBot - innerShW).coerceAtLeast(0f), h)
+                                                        quadraticBezierTo((flapMid - innerShW).coerceAtLeast(0f), touchY, (flapTop - innerShW).coerceAtLeast(0f), 0f)
+                                                        close()
+                                                    }
+                                                    drawPath(
+                                                        path = innerPath,
+                                                        brush = Brush.horizontalGradient(
+                                                            listOf(Color.Transparent, Color.Black.copy(alpha = 0.14f * sinCurve)),
+                                                            startX = (minOf(flapTop, flapMid, flapBot) - innerShW).coerceAtLeast(0f),
+                                                            endX = maxOf(flapTop, flapMid, flapBot).coerceAtLeast(1f)
+                                                        )
+                                                    )
+                                                }
+                                                val dropW = ((if (curlDepthIdx == 2) 52.dp else if (curlDepthIdx == 0) 26.dp else 38.dp).toPx() * (0.35f + 0.65f * sinCurve)).coerceAtLeast(1f)
+                                                val shadowPath = Path().apply {
+                                                    moveTo(foldTop, 0f)
+                                                    lineTo((foldTop + dropW).coerceAtMost(w), 0f)
+                                                    quadraticBezierTo((foldMid + dropW).coerceAtMost(w), touchY, (foldBot + dropW).coerceAtMost(w), h)
+                                                    lineTo(foldBot, h)
+                                                    quadraticBezierTo(foldMid, touchY, foldTop, 0f)
+                                                    close()
+                                                }
+                                                drawPath(
+                                                    path = shadowPath,
+                                                    brush = Brush.horizontalGradient(
+                                                        listOf(
+                                                            Color.Black.copy(alpha = (curlShadowPeak * 1.15f * (1f - curlP * 0.30f)).coerceIn(0f, 0.42f)),
+                                                            Color.Black.copy(alpha = 0.09f * sinCurve),
+                                                            Color.Transparent
+                                                        ),
+                                                        startX = minOf(foldTop, foldMid, foldBot),
+                                                        endX = (maxOf(foldTop, foldMid, foldBot) + dropW).coerceAtMost(w).coerceAtLeast(minOf(foldTop, foldMid, foldBot) + 1f)
+                                                    )
+                                                )
+                                                val backPath = Path().apply {
+                                                    moveTo(flapTop, 0f)
+                                                    lineTo(foldTop, 0f)
+                                                    quadraticBezierTo(foldMid, touchY, foldBot, h)
+                                                    lineTo(flapBot, h)
+                                                    quadraticBezierTo(flapMid, touchY, flapTop, 0f)
+                                                    close()
+                                                }
+                                                val bStart = minOf(flapTop, flapMid, flapBot)
+                                                val bEnd = maxOf(foldTop, foldMid, foldBot).coerceAtLeast(bStart + 1f)
+                                                drawPath(
+                                                    path = backPath,
+                                                    brush = Brush.horizontalGradient(
+                                                        listOf(paperBackTint, paperBackHi, paperBackHi.copy(alpha = 0.96f), paperBackTint),
+                                                        startX = bStart,
+                                                        endX = bEnd
+                                                    )
+                                                )
+                                                val creasePath = Path().apply {
+                                                    moveTo(flapTop, 0f)
+                                                    quadraticBezierTo(flapMid, touchY, flapBot, h)
+                                                }
+                                                val edgePath = Path().apply {
+                                                    moveTo(foldTop, 0f)
+                                                    quadraticBezierTo(foldMid, touchY, foldBot, h)
+                                                }
+                                                drawPath(creasePath, color = mut.copy(alpha = 0.30f * sinCurve), style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.2f))
+                                                drawPath(edgePath, color = Color.Black.copy(alpha = 0.22f * sinCurve), style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.1f))
                                             }
-                                        }) {
-                                            renderHalfSpread(bIdx + 1, true, false)
+                                    ) {
+                                        Row(
+                                            Modifier
+                                                .fillMaxSize()
+                                                .background(pageSurf)
+                                                .padding(horizontal = outerPad),
+                                            verticalAlignment = Alignment.Top
+                                        ) {
+                                            renderHalfSpread(aIdx, false, false)
+                                            renderCenterSpine()
+                                            renderHalfSpread(aIdx + 1, true, false)
                                         }
                                     }
-                                    if (flipP < 0.5f) {
-                                        val deg = -flipP * 180f
-                                        val leafShade = (flipP * 2f * 0.16f).coerceIn(0f, 0.18f)
-                                        Box(
-                                            Modifier
-                                                .align(Alignment.TopEnd)
-                                                .padding(end = outerPad)
-                                                .width(halfLeafW)
-                                                .fillMaxHeight()
-                                                .graphicsLayer {
-                                                    transformOrigin = TransformOrigin(0f, 0.5f)
-                                                    cameraDistance = spineFlipCamDist
-                                                    rotationY = deg
-                                                }
-                                                .background(pageSurf)
-                                                .border(BorderStroke(0.6.dp, mut.copy(alpha = 0.25f)))
-                                        ) {
-                                            Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.Top) {
-                                                Box(Modifier.width(spineW / 2f).fillMaxHeight().background(Brush.horizontalGradient(listOf(spineBase.copy(alpha = 0.16f), Color.Transparent))))
-                                                renderHalfSpread(aIdx + 1, true, false)
-                                            }
-                                            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = leafShade)))
-                                        }
-                                    } else {
-                                        val deg = (1f - flipP) * 180f
-                                        val leafShade = ((1f - flipP) * 2f * 0.16f).coerceIn(0f, 0.18f)
-                                        Box(
-                                            Modifier
-                                                .align(Alignment.TopStart)
-                                                .padding(start = outerPad)
-                                                .width(halfLeafW)
-                                                .fillMaxHeight()
-                                                .graphicsLayer {
-                                                    transformOrigin = TransformOrigin(1f, 0.5f)
-                                                    cameraDistance = spineFlipCamDist
-                                                    rotationY = deg
-                                                }
-                                                .background(pageSurf)
-                                                .border(BorderStroke(0.6.dp, mut.copy(alpha = 0.25f)))
-                                        ) {
-                                            Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.Top) {
-                                                renderHalfSpread(bIdx, false, false)
-                                                Box(Modifier.width(spineW / 2f).fillMaxHeight().background(Brush.horizontalGradient(listOf(Color.Transparent, spineBase.copy(alpha = 0.16f)))))
-                                            }
-                                            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = leafShade)))
-                                        }
-                                    }
-                                    Box(Modifier.align(Alignment.Center).width(1.2.dp).fillMaxHeight(0.95f).background(mut.copy(alpha = 0.32f)))
-                                }
+                                }    
+     
                             }
                         }
                     }

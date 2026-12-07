@@ -140,6 +140,22 @@ fun ReaderMemoWorkspaceCard(
  val micPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
   if (ok) toggleMemoDict() else { memoDictOn = false; memoNotice = "⚠️ 마이크 권한이 필요합니다." }
  }
+ var contExcerptOn by remember(bookId) { mutableStateOf(false) }
+ var contPages by remember(bookId) { mutableStateOf<Set<String>>(emptySet()) }
+ fun appendContPage(lbl: String, rawTxt: String) {
+  val sample = rawTxt.trim().take(2400)
+  if (sample.isEmpty() || lbl in contPages) return
+  val firstInRun = contPages.isEmpty()
+  contPages = contPages + lbl
+  val chunk = if (firstInRun) "[$lbl~ 연속 발췌]" + STR_NL + "[$lbl] " + sample else "[$lbl] " + sample
+  val cur = memoTfv.text.trimEnd()
+  val nx = if (cur.isBlank()) chunk else if (firstInRun) cur + STR_PARA + chunk else cur + STR_NL + chunk
+  persistBody(nx)
+  memoNotice = "🔴 연속발췌 중 · [$lbl] 자동 추가됨 (총 ${contPages.size}쪽)"
+ }
+ LaunchedEffect(contExcerptOn, pgLabel, currentExcerptOrPage) {
+  if (contExcerptOn) appendContPage(pgLabel, currentExcerptOrPage)
+ }
  Surface(
   color = CS,
   shape = RoundedCornerShape(12.dp),
@@ -188,13 +204,27 @@ fun ReaderMemoWorkspaceCard(
      else micPerm.launch("android.permission.RECORD_AUDIO")
     }
     ChipBtn("❝현재쪽 발췌", false, CG) {
-     val sample = currentExcerptOrPage.trim().take(420)
+     val sample = currentExcerptOrPage.trim().take(2400)
      if (sample.isNotEmpty()) {
       val q = "[$pgLabel 발췌]" + STR_NL + CH_DQ + sample + CH_DQ + STR_NL + "• 생각: "
       val cur = memoTfv.text.trimEnd()
       val nx = if (cur.isBlank()) q else cur + STR_PARA + q
       persistBody(nx)
       memoNotice = "❝ [$pgLabel] 본문을 발췌해 넣었습니다."
+     }
+    }
+    ChipBtn(if (contExcerptOn) "🔴연속발췌(${contPages.size}쪽)" else "🔄연속발췌", contExcerptOn, if (contExcerptOn) Color(0xFFEF4444) else CA) {
+     if (!contExcerptOn) {
+      contPages = emptySet()
+      contExcerptOn = true
+      appendContPage(pgLabel, currentExcerptOrPage)
+     } else {
+      val cnt = contPages.size
+      contExcerptOn = false
+      contPages = emptySet()
+      val cur = memoTfv.text.trimEnd()
+      if (cur.isNotBlank() && !cur.endsWith("• 생각:")) persistBody(cur + STR_NL + "• 생각: ")
+      memoNotice = "✅ 연속발췌 종료 (총 ${cnt}쪽 자동 수집 완료)"
      }
     }
     ChipBtn("☑", false, CW) {

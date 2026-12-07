@@ -4,6 +4,8 @@ on:
     branches: [ main, master ]
   pull_request:
   workflow_dispatch:
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -68,3 +70,14 @@ jobs:
         with:
           name: ProLauncherAI-debug-apk
           path: app/build/outputs/apk/debug/*.apk
+
+      - name: Publish Direct APK Release
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          VER=$(grep -oE 'versionName = "[^"]+"' app/build.gradle.kts | head -n1 | cut -d'"' -f2)
+        APK_OUT="ProLauncherAI-v${VER}-b${GITHUB_RUN_NUMBER}.apk"
+        cp app/build/outputs/apk/debug/app-debug.apk "$APK_OUT"
+        gh release delete latest-apk --cleanup-tag -y || true
+        gh release create latest-apk "$APK_OUT" --title "Pro Launcher AI v${VER} (#${GITHUB_RUN_NUMBER})" --notes "Direct APK download (no ZIP extraction required)" --latest

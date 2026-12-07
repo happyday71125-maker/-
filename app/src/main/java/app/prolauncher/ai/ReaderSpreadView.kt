@@ -817,9 +817,13 @@ onClose = { searchOpen = false }
             val spineWPx = with(density) { spineW.toPx() }
             val fallbackFullBookWPx = (realFullWPx - with(density) { (readerOuterHPad * 2).toPx() }).coerceAtLeast(220f)
             val fallbackFullTextHPx = (realFullHPx - with(density) { (ui.vPad * 2 + 216.dp).toPx() }).coerceAtLeast(180f)
-            val activeBookWPx = if (measuredBookWPxState.value >= 200f) measuredBookWPxState.value else fallbackFullBookWPx
+            val memoSplitOn = readerMemoOpen && readerMemoMode == 1
+            val splitGapPx = with(density) { 8.dp.toPx() }
+            val baseFullBookWPx = if (measuredBookWPxState.value >= 200f) measuredBookWPxState.value else fallbackFullBookWPx
+            val baseFullTextHPx = if (measuredTextHPxState.value >= 120f) measuredTextHPxState.value else fallbackFullTextHPx
+            val activeBookWPx = if (memoSplitOn && memoSplitHoriz) ((baseFullBookWPx - splitGapPx) * 0.54f).coerceAtLeast(180f) else baseFullBookWPx
             val fixedColWPx = (if (twoPageMode) ((activeBookWPx - outerPadPx * 2f - spineWPx) / 2f) else (activeBookWPx - outerPadPx * 2f)).roundToInt().coerceAtLeast(80)
-            val fixedTextHPx = if (measuredTextHPxState.value >= 120f) measuredTextHPxState.value else fallbackFullTextHPx
+            val fixedTextHPx = if (memoSplitOn && !memoSplitHoriz) (((baseFullTextHPx + cardInnerChromePx - splitGapPx) * 0.56f) - cardInnerChromePx).coerceAtLeast(120f) else baseFullTextHPx
             val fixedTextH = with(density) { fixedTextHPx.toDp() }.coerceAtLeast(180.dp)
 
             val effectiveIndentOn = readerParaIndentOn && !isPoetryBook
@@ -1178,10 +1182,10 @@ else { Button(onClick = { val q = readerAiQ.trim(); if (q.isNotEmpty()) { val t 
                 if (ovScroll.value != 0) ovScroll.scrollTo(0)
             }
             val transientChromeOpen = isKeyboardOpen || cfgOpen || bmOpen || searchOpen || highlightMode ||
-                (readerAiOpen && readerAiMode == 1) || (readerMemoOpen && readerMemoMode == 1) ||
+                (readerAiOpen && readerAiMode == 1) ||
                 selBannerVisible || sliderBarVisible || catBarOpen || topTtsVisible || topStatusVisible
             val isFullUnobstructed = !isWindowShrunk && !transientChromeOpen
-            val floatingOverlayOpen = (readerMemoOpen && readerMemoMode == 2 && !memoFloatMin) || (readerAiOpen && readerAiMode == 2 && !aiFloatMin)
+            val floatingOverlayOpen = (readerAiOpen && readerAiMode == 2 && !aiFloatMin)
             val shouldScrollPage = !isFullUnobstructed || floatingOverlayOpen
             val scrollBottomExtra = if (floatingOverlayOpen) 150.dp else 6.dp
             val isHorizMemoSplit = readerMemoOpen && readerMemoMode == 1 && memoSplitHoriz
@@ -1458,7 +1462,7 @@ else { Button(onClick = { val q = readerAiQ.trim(); if (q.isNotEmpty()) { val t 
                             Spacer(Modifier.height(2.dp))
                             Box((if (shouldScrollPage) Modifier.fillMaxWidth().heightIn(min = fixedTextH) else Modifier.fillMaxWidth().weight(1f)).then(
                                 if (interactive) Modifier.onSizeChanged { bsz ->
-                                    if (!shouldScrollPage && isFullUnobstructed && bsz.height > 120) {
+                                    if (!shouldScrollPage && isFullUnobstructed && !memoSplitOn && bsz.height > 120) {
                                         val hCand = bsz.height.toFloat()
                                         if (abs(hCand - measuredTextHPxState.value) >= 5f) {
                                             measuredTextHPxState.value = hCand
@@ -1834,14 +1838,14 @@ else { Button(onClick = { val q = readerAiQ.trim(); if (q.isNotEmpty()) { val t 
             }
             }
             Box(Modifier.weight(1f).fillMaxWidth().padding(vertical = 4.dp).onSizeChanged { sz ->
-                if (!shouldScrollPage && isFullUnobstructed && !isHorizMemoSplit && sz.width > 200) {
+                if (!shouldScrollPage && isFullUnobstructed && !memoSplitOn && sz.width > 200) {
                     val wCand = sz.width.toFloat()
                     if (abs(wCand - measuredBookWPxState.value) >= 4f) {
                         measuredBookWPxState.value = wCand
                         readerPrefs.edit().putFloat(fsWKey, wCand).apply()
                     }
                 }
-                if (twoPageMode && !shouldScrollPage && isFullUnobstructed && sz.height > 200) {
+                if (twoPageMode && !shouldScrollPage && isFullUnobstructed && !memoSplitOn && sz.height > 200) {
                     val cand = (sz.height.toFloat() - cardInnerChromePx).coerceAtLeast(120f)
                     if (abs(cand - measuredTextHPxState.value) >= 8f) {
                         measuredTextHPxState.value = cand
